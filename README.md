@@ -11,7 +11,7 @@
 ![Chrome / Chromium](https://img.shields.io/badge/Chrome%20%2F%20Chromium-Extension-475569)
 ![時間分析](https://img.shields.io/badge/時間分析-Beta-f59e0b)
 
-[下載最新版本](https://github.com/ltfrtx/Better.SMS/releases/latest) · [查看所有版本](https://github.com/ltfrtx/Better.SMS/releases) · [前往 SMS 功課頁](https://sms.twghlkss.edu.hk/student/records.php?feature=homework)
+[下載最新版本](https://github.com/ltfrtx/Better.SMS/releases/latest) · [查看所有版本](https://github.com/ltfrtx/Better.SMS/releases) · [前往 SMS 功課頁](https://sms.twghlkss.edu.hk/student/records.php?feature=homework) · [前往 BetterSMS](https://bettersms.pages.dev/))
 
 </div>
 
