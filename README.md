@@ -4,9 +4,25 @@
 
 Better.SMS 是為東華三院李嘉誠中學學生而設的 Chrome／Chromium 擴充功能，將 SMS 的功課和提醒整理成更方便查看的介面，並提供選科篩選、日期篩選、時間分析及月曆。
 
+[![最新版本](https://img.shields.io/github/v/release/ltfrtx/Better.SMS?label=Release&color=0284c7)](https://github.com/ltfrtx/Better.SMS/releases/latest)
+![Chrome / Chromium](https://img.shields.io/badge/Chrome%20%2F%20Chromium-Extension-475569)
+![月曆](https://img.shields.io/badge/月曆-Beta-f59e0b)
+
 [下載最新版本](https://github.com/ltfrtx/Better.SMS/releases/latest) · [查看所有版本](https://github.com/ltfrtx/Better.SMS/releases) · [前往 SMS 功課頁](https://sms.twghlkss.edu.hk/student/records.php?feature=homework) · [前往 BetterSMS 網站](https://bettersms.pages.dev/)
 
 目前最新正式版為 **v1.10.1**。Hybrid 手機／iPad 網頁及雲端同步版本已擱置，其預發行版本只供存檔與參考，不是電腦版的後續正式版本。
+
+## ✨ 功能介紹
+
+| 功能 | 說明 |
+| --- | --- |
+| 📚 功課與提醒 | 分開整理功課和提醒，支援頁籤及上下分區檢視。 |
+| 🎯 個人選科 | 設定 Math Group、X1、X2 和 X3，篩選與自己相關的項目。 |
+| 🗓️ 日期篩選 | 按日期範圍或指定日期查看功課和提醒。 |
+| ✅ 完成追蹤 | 勾選已完成的功課和提醒，方便掌握進度。 |
+| ⏱️ 時間分析 | 以圓環圖查看各科已知預計時間，估算結果只供參考。 |
+| 📅 月曆 Beta | 按月份查看小測及留堂資訊；仍在適配，請以 SMS 原頁為準。 |
+| 🎨 淺色與深色模式 | 按個人喜好切換介面主題。 |
 
 ## 1.10.1：選科顯示及月曆狀態
 
@@ -98,3 +114,7 @@ npm run check
 ```
 
 測試涵蓋 Math 與舊設定遷移、X 組老師優先、功課／提醒分離、日期摺疊與同步、主題保存、完成勾選、未知時間、圓環圖、月曆月份切換、小測篩選、同步失敗及頁籤互動。留堂有紀錄的測試資料為虛構，不能當作真實樣本驗證。
+
+## 📄 授權
+
+Better.SMS 使用 MIT 授權，詳見 [LICENSE](LICENSE)。使用特定發行版本時，亦請參閱該版本附帶的授權檔案。
