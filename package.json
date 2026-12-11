@@ -1,6 +1,6 @@
 {
   "name": "bettersms-hybrid",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "private": true,
   "description": "Better.SMS independent Hybrid web and Chrome companion; fictional-only development tests",
   "scripts": {

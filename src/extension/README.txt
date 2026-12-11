@@ -1,6 +1,6 @@
-Better.SMS Hybrid 2.0.3 — 獨立 Chrome 插件（修正選科表篩選及彈窗比例）
+Better.SMS Hybrid 2.0.4 — 獨立 Chrome 插件（改善版面對齊、間距與小螢幕顯示）
 
-更新 2.0.0／2.0.1／2.0.2：先備份原 Hybrid 插件資料夾，把本 ZIP 內容解壓並覆蓋同一個 Hybrid 資料夾（不要多套一層），再到 chrome://extensions 在 Better.SMS Hybrid 按重新載入。保留原有資料夾路徑可沿用同一插件 ID 及本機設定；重新載入後須重新登入雲端，並檢查定時同步設定。請勿移除插件，或覆蓋／刪除原 Better.SMS 1.10.1。
+更新 2.0.0／2.0.1／2.0.2／2.0.3：先備份原 Hybrid 插件資料夾，把本 ZIP 內容解壓並覆蓋同一個 Hybrid 資料夾（不要多套一層），再到 chrome://extensions 在 Better.SMS Hybrid 按重新載入。保留原有資料夾路徑可沿用同一插件 ID 及本機設定；重新載入後須重新登入雲端，並檢查定時同步設定。請勿移除插件，或覆蓋／刪除原 Better.SMS 1.10.1。
 
 全新安裝：
 1. 解壓至新資料夾，不要覆蓋原有 Better.SMS 1.10.1。

@@ -95,7 +95,7 @@
   const box=el('article','record-card'+(done?' is-done':'')),top=el('div','record-top'),label=el('label'),check=el('input');check.type='checkbox';check.checked=done;check.disabled=busy;check.setAttribute('aria-label','標記'+(kind==='homework'?'功課':'提醒')+'完成：'+item.subject+' '+item.date);
   label.append(check,el('strong','',item.subject));top.append(label,el('span','record-date',item.date));box.append(top,el('p','record-content',item.content||'（沒有內容）'));
   if(!decision.visible||decision.warning){const warning=[!decision.visible?'按選科原本隱藏（核對模式）':'',decision.warning].filter(Boolean).join('；');box.append(el('p','verify-note','⚠ '+warning));}
-  const meta=el('div','record-meta');meta.append(el('span','','⏱ '+(item.time||'未指定時間')),el('span','','老師：'+(item.teacher||'無')));box.append(meta);
+  const meta=el('div','record-meta');meta.append(el('span','record-time','時間：'+(item.time||'未指定時間')),el('span','record-teacher','老師：'+(item.teacher||'無')));box.append(meta);
   check.addEventListener('change',async()=>{
    if(busy||!current)return;const expected=current.revision;let next;
    try{next=M.setCompleted(current.state,item.id,check.checked);}catch(e){check.checked=done;note('global-status','項目已改變，請重新讀取雲端。','error');return;}
