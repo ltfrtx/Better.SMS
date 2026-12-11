@@ -1,0 +1,230 @@
+/* The calendar page is lazy-loaded and never changes the homework cache. */
+(function attachBetterSMSCalendarUI(root) {
+    'use strict';
+    const Parser = root.BetterSMSCalendarParser;
+    const Subject = root.BetterSMSSubjectFilter;
+    const Client = root.BetterSMSCalendarClient;
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+    const $ = id => document.getElementById(id);
+    const element = (name, className, value) => {
+        const node = document.createElement(name);
+        if (className) node.className = className;
+        if (value != null) node.textContent = value;
+        return node;
+    };
+    function currentMonth() {
+        const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+    function moveMonth(month, offset) {
+        const [year, part] = month.split('-').map(Number);
+        const d = new Date(Date.UTC(year, part - 1 + offset, 1));
+        const result = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+        return Parser.validMonth(result) ? result : month;
+    }
+    function gridDates(month) {
+        const [year, part] = month.split('-').map(Number);
+        const first = new Date(Date.UTC(year, part - 1, 1));
+        const offset = first.getUTCDay();
+        const count = Math.ceil((offset + Parser.daysInMonth(month)) / 7) * 7;
+        first.setUTCDate(first.getUTCDate() - offset);
+        return Array.from({ length: count }, (_, i) => {
+            const day = new Date(first); day.setUTCDate(first.getUTCDate() + i);
+            return `${day.getUTCFullYear()}-${String(day.getUTCMonth() + 1).padStart(2, '0')}-${String(day.getUTCDate()).padStart(2, '0')}`;
+        });
+    }
+    function quizDecision(event, profile) {
+        const selected = profile || {};
+        if (Subject.isCommonSubject(event.subject)) return { visible: true, warning: '' };
+        const isMath = /\b(?:MATH|MATHS|MATHEMATICS|M\s*[12])\b|數學|数学/i.test(event.subject);
+        const blocks = Subject.electiveBlocks(event.category || '');
+        const subjectCode = Subject.electiveSubject(event.subject);
+        // SMS labels these as "Quiz · X1/X2/X3". That explicit class field is
+        // authoritative for quizzes; "Added by" is not necessarily the teacher.
+        if (blocks.length && subjectCode && !isMath) {
+            if (blocks.some(block => !Object.prototype.hasOwnProperty.call(Subject.ELECTIVES[block], subjectCode))) {
+                return { visible: true, warning: '小測的科目與 X 組未能對照，請核對 SMS' };
+            }
+            const author = String(event.author || '').toUpperCase();
+            const creatorCodes = new Set(author.match(/\b[A-Z]{2,5}\b/g) || []);
+            const creatorBlocks = Object.keys(Subject.ELECTIVES).filter(b =>
+                Subject.ELECTIVES[b][subjectCode] && creatorCodes.has(Subject.ELECTIVES[b][subjectCode]));
+            const conflict = creatorBlocks.length > 0 && !creatorBlocks.some(b => blocks.includes(b));
+            const possible = conflict ? [...new Set([...blocks, ...creatorBlocks])] : blocks;
+            const visible = possible.some(b => !selected[b] || selected[b] === 'ALL' || selected[b] === subjectCode);
+            // "Added by" is a creator, not guaranteed to be the lesson teacher.
+            // If their code conflicts with the X label, keep either possible
+            // class visible and warn; do not silently hide a class's quiz.
+            const warning = conflict ? `小測 ${blocks.map(b => b.toUpperCase()).join('／')} 標記與新增者代號對應的組別不一致；新增者未必是授課老師，請核對 SMS` : '';
+            return { visible, warning };
+        }
+        // Unknown information stays visible. Math group/module markers in the
+        // actual title and notes still use the existing group rules.
+        const otherModule = /^(?:OTHER|其他)$/i.test(String(event.subject || '').trim()) &&
+            /^\s*[*\[(（-]*\s*(?:M\s*[12]|MODULE\s*[12])\b/i.test(String(event.title || ''));
+        const content = isMath || otherModule ? `${event.title || ''} ${event.notes || ''} ${event.category || ''}` : (event.category || '');
+        return Subject.evaluate({ subject: event.subject, content, teacher: '' }, selected);
+    }
+    function create(options) {
+        let kind = 'detention';
+        let month = currentMonth();
+        let active = false;
+        let loading = false;
+        let request = 0;
+        let controller = null;
+        const cache = new Map();
+        const profile = () => options.getProfile ? options.getProfile() : {};
+        const cacheKey = () => `${kind}:${month}`;
+        const resultForCurrent = () => cache.get(cacheKey());
+        function status(message, isError = false) {
+            const n = $('calendar-status'); n.textContent = message; n.classList.toggle('is-error', isError);
+        }
+        function setControls() {
+            for (const name of ['detention', 'quiz']) {
+                const b = $(`calendar-${name}`); b.setAttribute('aria-pressed', String(name === kind));
+            }
+            $('calendar-month').value = month;
+            $('calendar-refresh').disabled = loading;
+        }
+        function openDetails(title, lines) {
+            const dialog = $('calendar-dialog');
+            $('calendar-dialog-title').textContent = title;
+            const body = $('calendar-dialog-body'); body.replaceChildren();
+            for (const line of lines.filter(Boolean)) body.append(element('p', '', line));
+            if (!dialog.open) dialog.showModal();
+        }
+        function eventButton(event, warning, isDetailLink = false) {
+            const button = element('button', isDetailLink ? 'calendar-detail-link' : 'calendar-event-button',
+                isDetailLink ? '查看詳情' : `${event.subject} · ${event.title}`);
+            button.type = 'button';
+            button.title = `${event.subject} · ${event.title}`;
+            if (isDetailLink) button.setAttribute('aria-label', `查看 ${event.date} ${event.subject} ${event.title} 的詳情`);
+            button.addEventListener('click', () => openDetails('小測詳情', [
+                event.date, `${event.subject} · ${event.title}`, event.category,
+                event.notes ? `內容：${event.notes}` : '', event.author, warning ? `注意：${warning}` : ''
+            ]));
+            return button;
+        }
+        function detentionButton(event, date) {
+            const button = element('button', `calendar-detention-event status-${event.status}`, event.label || '留堂');
+            button.type = 'button';
+            button.setAttribute('aria-label', `查看 ${date} ${event.label || '留堂'} 詳情`);
+            button.addEventListener('click', () => openDetails('留堂詳情', [date, event.label, event.detail && event.detail !== event.label ? event.detail : '']));
+            return button;
+        }
+        function render(data) {
+            const body = $('calendar-content'); body.replaceChildren();
+            if (!data) return;
+            const events = data.kind === 'quiz' ? data.events.map(event => ({ event, decision: quizDecision(event, profile()) })).filter(x => x.decision.visible) : [];
+            if (data.kind === 'detention' && data.summary) body.append(element('p', 'calendar-summary', data.summary));
+            if (data.kind === 'detention') {
+                const notice = element('p', `calendar-det-warning${data.incomplete ? ' is-incomplete' : ''}`,
+                    data.incomplete
+                        ? '未能確認留堂紀錄完整，以下資料可能不完整；請到 SMS 原頁核對。'
+                        : '有紀錄月份的狀態及詳情尚未經真實樣本驗證，請以 SMS 原頁為準。');
+                const link = element('a', 'calendar-original-link', '開啟 SMS 留堂月曆');
+                link.href = Client.buildUrl('detention', data.month);
+                link.target = '_blank'; link.rel = 'noopener noreferrer';
+                notice.append(document.createTextNode(' '), link); body.append(notice);
+            }
+            if (data.kind === 'detention' && data.legend.length) {
+                const legend = element('div', 'calendar-legend');
+                for (const item of data.legend) legend.append(element('span', `calendar-legend-item status-${item.status}`, item.label));
+                body.append(legend);
+            }
+            if (data.kind === 'quiz') body.append(element('p', 'calendar-summary', `本月符合選科的小測：${events.length} 項；未能確認的項目會保留提示。`));
+            const grid = element('div', 'calendar-grid');
+            grid.setAttribute('role', 'table'); grid.setAttribute('aria-label', `${month} ${kind === 'quiz' ? '小測' : '留堂'}月曆`);
+            const headingRow = element('div', 'calendar-row'); headingRow.setAttribute('role', 'row'); grid.append(headingRow);
+            for (const day of weekdays) { const h = element('div', 'calendar-weekday', day); h.setAttribute('role', 'columnheader'); headingRow.append(h); }
+            const dayMap = new Map(data.days.map(day => [day.date, day]));
+            let week = null;
+            gridDates(month).forEach((date, index) => {
+                if (index % 7 === 0) { week = element('div', 'calendar-row'); week.setAttribute('role', 'row'); grid.append(week); }
+                const day = dayMap.get(date) || {};
+                const cell = element('div', `calendar-cell${date.slice(0, 7) !== month ? ' is-outside' : ''}${day.today ? ' is-today' : ''}${day.nonSchool || day.holiday ? ' is-non-school' : ''}`);
+                cell.setAttribute('role', 'cell'); cell.setAttribute('aria-label', date);
+                cell.append(element('strong', 'calendar-day-number', String(Number(date.slice(8)))));
+                if (day.schoolDay) cell.append(element('span', 'calendar-school-day', day.schoolDay));
+                if (day.closure) cell.append(element('span', 'calendar-closure', day.closure));
+                if (data.kind === 'detention') {
+                    for (const item of day.events || []) cell.append(detentionButton(item, date));
+                } else {
+                    const matches = events.filter(item => item.event.date === date);
+                    for (const item of matches) cell.append(eventButton(item.event, item.decision.warning));
+                }
+                week.append(cell);
+            });
+            body.append(grid);
+            if (data.kind === 'quiz') {
+                const list = element('div', 'calendar-agenda');
+                list.append(element('h3', '', '本月小測'));
+                if (!events.length) list.append(element('p', 'calendar-empty', '這個月份沒有符合目前選科的小測。'));
+                for (const { event, decision } of events) {
+                    const row = element('article', 'calendar-agenda-item');
+                    const head = element('div', 'calendar-agenda-head');
+                    head.append(element('span', 'calendar-agenda-date', event.date), element('span', 'calendar-agenda-category', event.category));
+                    row.append(head, element('h4', 'calendar-agenda-title', `${event.subject} · ${event.title}`));
+                    if (event.notes) row.append(element('p', 'calendar-agenda-notes', event.notes));
+                    if (event.author) row.append(element('small', 'calendar-author', event.author));
+                    if (decision.warning) row.append(element('p', 'verify-note', `⚠ ${decision.warning}`));
+                    row.append(eventButton(event, decision.warning, true));
+                    list.append(row);
+                }
+                body.append(list);
+            }
+        }
+        async function load(force = false) {
+            if (!active) return;
+            const currentKind = kind, currentMonthValue = month, key = cacheKey();
+            if (controller) controller.abort();
+            const serial = ++request;
+            const prior = cache.get(key);
+            if (prior && !force) { loading = false; setControls(); render(prior); status('已載入（本次開啟的資料）。'); return; }
+            controller = new AbortController();
+            const signal = controller.signal;
+            loading = true; setControls();
+            status(prior ? '正在重新載入，暫時顯示上次資料…' : '正在載入 SMS 月曆…');
+            render(prior);
+            try {
+                let data;
+                try { data = await Client.fetchCalendar(currentKind, currentMonthValue, { signal }); }
+                catch (error) {
+                    if (signal.aborted || serial !== request) return;
+                    if (!options.fetchViaTab) throw error;
+                    try { data = await options.fetchViaTab(currentKind, currentMonthValue); }
+                    catch (_fallbackError) { throw error; }
+                }
+                if (signal.aborted || serial !== request || currentKind !== kind || currentMonthValue !== month) return;
+                if (!data || data.kind !== kind || data.month !== month || !Array.isArray(data.days) || (kind === 'quiz' && !Array.isArray(data.events))) throw new Error('月曆資料不完整，請重新載入。');
+                cache.set(key, data); render(data); status('已從 SMS 載入。');
+            } catch (error) {
+                if (signal.aborted || serial !== request) return;
+                render(prior);
+                const text = String((error && error.message) || '載入失敗。');
+                status(`${prior ? '載入失敗，以下保留本次上一次資料。' : '未能載入月曆。'}${text} 請確認已登入 SMS 並重新載入。`, true);
+            } finally {
+                if (serial === request) { loading = false; setControls(); }
+            }
+        }
+        function bind() {
+            for (const name of ['detention', 'quiz']) $(`calendar-${name}`).addEventListener('click', () => {
+                if (kind === name) return;
+                kind = name; setControls(); void load();
+            });
+            $('calendar-previous').addEventListener('click', () => { month = moveMonth(month, -1); setControls(); void load(); });
+            $('calendar-next').addEventListener('click', () => { month = moveMonth(month, 1); setControls(); void load(); });
+            $('calendar-month').addEventListener('change', event => {
+                if (!Parser.validMonth(event.target.value)) { event.target.value = month; status('請選擇有效月份。', true); return; }
+                month = event.target.value; setControls(); void load();
+            });
+            $('calendar-refresh').addEventListener('click', () => { void load(true); });
+            $('calendar-dialog-close').addEventListener('click', () => $('calendar-dialog').close());
+            setControls();
+        }
+        function open() { active = true; void load(); }
+        function close() { active = false; ++request; if (controller) controller.abort(); loading = false; setControls(); }
+        function profileChanged() { if (active && kind === 'quiz' && resultForCurrent()) render(resultForCurrent()); }
+        return { bind, open, close, profileChanged };
+    }
+    root.BetterSMSCalendarUI = { create, quizDecision, gridDates, moveMonth };
+})(globalThis);
