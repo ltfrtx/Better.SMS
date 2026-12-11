@@ -170,9 +170,40 @@ test('visible HTML contains a compact accessible subject icon, calendar and non-
     const d = doc(fs.readFileSync(path.join(root,'popup.html'),'utf8'));
     assert.ok(d.querySelector('#profile-accordion summary svg'));
     assert.equal(d.querySelector('#profile-accordion summary').getAttribute('aria-label'), '選科設定');
-    assert.equal(d.querySelector('#profile-x2 option[value="TH"]').textContent, 'THS');
+    assert.equal(d.querySelector('#profile-x2 option[value="TH"]').textContent, 'THS (CLY)');
     for (const id of ['tab-calendar','calendar-detention','calendar-quiz','calendar-month','calendar-dialog']) assert.ok(d.getElementById(id));
     assert.ok(d.querySelector('#settings-button svg'));
     assert.doesNotMatch(d.querySelector('#analysis-section .analysis-title').textContent, /測試版|beta|β/i);
     assert.doesNotMatch(d.querySelector('#tab-analysis').textContent, /測試版|beta|β/i);
+});
+
+test('subject menu shows Group labels and all complete names with the correct teacher codes', () => {
+    const d = doc(fs.readFileSync(path.join(root,'popup.html'),'utf8'));
+    for (let n = 1; n <= 6; n++) {
+        const option = d.querySelector(`#profile-math option[value="Gp${n}"]`);
+        assert.equal(option.textContent, `Group ${n}`);
+    }
+    const expected = {
+        x1: {PHY:'Physics (LWY)',CHEM:'Chemistry (LCO)',HIST:'History (TKY)',CHIS:'Chinese History (HKC)',JAP:'Japanese (ATH)',ECON:'Economics (TYN)'},
+        x2: {BAFS:'BAFS (TPY)',BIO:'Biology (YSL)',CHEM:'Chemistry (PTW)',CHIS:'Chinese History (WCL)',TH:'THS (CLY)',VA:'Visual Arts (LNF)'},
+        x3: {BIO:'Biology (NWK)',ECON:'Economics (LYK)',GEOG:'Geography (LHH)',HIST:'History (ATH)',ICT:'ICT (YMT)',PHY:'Physics (FHM)'}
+    };
+    for (const [group,subjects] of Object.entries(expected)) {
+        assert.equal(d.querySelectorAll(`#profile-${group} option:not([value="ALL"])`).length,Object.keys(subjects).length);
+        for (const [value,label] of Object.entries(subjects)) {
+            const item = d.querySelector(`#profile-${group} option[value="${value}"]`);
+            assert.equal(item.textContent,label);
+            assert.equal(label.match(/\(([A-Z]+)\)$/)[1],Filter.ELECTIVES[group][value]);
+        }
+    }
+    assert.equal(d.querySelector('#profile-accordion .profile-help'),null);
+    assert.doesNotMatch(d.querySelector('#profile-accordion').textContent,/自動包含|不修讀 M1|一律顯示|無法辨識/);
+});
+
+test('only the calendar is labelled Beta and the panel says it is being adapted', () => {
+    const d = doc(fs.readFileSync(path.join(root,'popup.html'),'utf8'));
+    assert.match(d.querySelector('#tab-calendar').textContent,/月曆\s*Beta/);
+    assert.match(d.querySelector('.calendar-beta-note').textContent,/Beta\s*正在適配/);
+    assert.doesNotMatch(d.querySelector('#tab-analysis').textContent,/Beta|β|測試版/i);
+    assert.doesNotMatch(d.querySelector('#analysis-section .analysis-title').textContent,/Beta|β|測試版/i);
 });

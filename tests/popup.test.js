@@ -410,7 +410,7 @@ test('migrates a legacy module setting and applies the Math Group to homework an
     await waitFor(() => doc.querySelector('#sync-status').classList.contains('synced'));
     await waitFor(() => !Object.hasOwn(store.savedState, 'modules'));
     assert.equal(doc.querySelector('#profile-modules'), null);
-    assert.match(doc.querySelector('#profile-math').selectedOptions[0].textContent, /M1/);
+    assert.equal(doc.querySelector('#profile-math').selectedOptions[0].textContent, 'Group 1');
     assert.match(doc.querySelector('#hw-list').textContent, /M1: fictional module exercise/);
     assert.doesNotMatch(doc.querySelector('#hw-list').textContent, /M2 homework example/);
     assert.match(doc.querySelector('#reminder-list').textContent, /M1 reminder example/);
@@ -567,7 +567,7 @@ test('migrates old student field without losing Math/X choices or completion tic
     assert.equal(doc.querySelector('#profile-x1').value, 'PHY');
     assert.equal(doc.querySelector('#profile-x2').value, 'CHEM');
     assert.equal(doc.querySelector('#profile-x3').value, 'ICT');
-    assert.match(doc.querySelector('#profile-summary-tag').textContent, /Math Gp6.*X1 PHY.*X2 CHEM.*X3 ICT/);
+    assert.match(doc.querySelector('#profile-summary-tag').textContent, /Math Group 6.*X1 Physics \(LWY\).*X2 Chemistry \(PTW\).*X3 ICT \(YMT\)/);
     assert.equal(store.completedHomeworkMap[key], true);
     const card = [...doc.querySelectorAll('#hw-list .hw-card')].find(node => node.textContent.includes('測試：中文作業'));
     assert.ok(card && card.querySelector('.hw-checkbox').checked);
@@ -663,7 +663,7 @@ test('calendar lazy loads, switches month, filters quiz and keeps THS stored as 
     change(window, doc.querySelector('#profile-x2'), 'TH');
     assert.match(agenda(), /Fictional Tourism/);
     await waitFor(() => store.savedState.x2 === 'TH');
-    assert.equal(doc.querySelector('#profile-x2').selectedOptions[0].textContent, 'THS');
+    assert.equal(doc.querySelector('#profile-x2').selectedOptions[0].textContent, 'THS (CLY)');
     assert.match(doc.querySelector('#profile-summary-tag').textContent, /X2 THS/);
     change(window, doc.querySelector('#profile-math'), 'Gp2');
     assert.match(agenda(), /M2 fictional module/);
@@ -743,4 +743,23 @@ test('a late calendar response cannot replace the latest month or tab', async t 
     assert.equal(doc.querySelector('#calendar-month').value, '2026-12');
     assert.match(doc.querySelector('.calendar-grid').getAttribute('aria-label'), /2026-12/);
     assert.equal(new URL(doc.querySelector('.calendar-original-link').href).searchParams.get('month'), '2026-12');
+});
+
+test('existing Group and X storage values survive the long-name display update', async t => {
+    const prior = {mathGroup:'Gp5',x1:'PHY',x2:'TH',x3:'ICT',dateFilter:'ALL',viewMode:'tabs',activeTab:'homework',theme:'light'};
+    const completion = {'02/11/2026_Chinese Language_測試：中文作業_WCH':true};
+    const app = makePopup({store:{savedState:prior,completedHomeworkMap:completion}});
+    t.after(()=>app.dom.window.close());
+    const {doc,store} = app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const selected = id => doc.querySelector(`#${id}`).selectedOptions[0].textContent;
+    assert.equal(selected('profile-math'),'Group 5');
+    assert.equal(selected('profile-x1'),'Physics (LWY)');
+    assert.equal(selected('profile-x2'),'THS (CLY)');
+    assert.equal(selected('profile-x3'),'ICT (YMT)');
+    assert.deepEqual(store.savedState,prior);
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    assert.equal(doc.querySelector('#profile-math').value,'Gp5');
+    assert.equal(doc.querySelector('#profile-x2').value,'TH');
+    assert.match(doc.querySelector('#profile-summary-tag').textContent,/Group 5.*Physics \(LWY\).*THS \(CLY\).*ICT \(YMT\)/);
 });

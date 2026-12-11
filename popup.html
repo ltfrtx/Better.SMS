@@ -701,13 +701,57 @@
     html[data-theme="dark"] .calendar-event-button { color:#b8e8ff; background:#153a55; }
     html[data-theme="dark"] .calendar-status.is-error { color:#fde8a4; background:#4b3513; border-color:#806329; }
 
+
+    /* Selection labels are wider and legible in both themes. */
+    .quick-filter-row .profile-content {
+      width:min(710px, calc(100vw - 48px)); padding:16px;
+      border:1px solid #d8e6f1; border-radius:12px;
+      box-shadow:0 12px 28px rgba(15, 23, 42, .16);
+    }
+    .profile-panel-title { display:flex; align-items:center; gap:8px; margin:0 0 13px; font-size:14px; }
+    .profile-panel-title::before { content:""; display:block; width:4px; height:16px; border-radius:4px; background:#0284c7; }
+    .profile-grid { grid-template-columns:minmax(110px, .85fr) repeat(3, minmax(0, 1.25fr)); gap:10px; margin:0; }
+    .profile-field { min-width:0; gap:6px; }
+    .profile-field label { color:#475569; font-size:11px; font-weight:700; }
+    .profile-field select {
+      appearance:none; -webkit-appearance:none; width:100%; min-width:0; height:38px;
+      padding:0 27px 0 10px; border:1px solid #cbdbe8; border-radius:8px;
+      color:#163450; background-color:#f9fcff;
+      font-family:inherit; font-size:12px; font-weight:500; cursor:pointer;
+      background-image:linear-gradient(45deg, transparent 50%, #64748b 50%), linear-gradient(135deg, #64748b 50%, transparent 50%);
+      background-position:calc(100% - 15px) calc(50% - 1px), calc(100% - 10px) calc(50% - 1px);
+      background-size:5px 5px, 5px 5px; background-repeat:no-repeat;
+      transition:border-color .15s, box-shadow .15s, background-color .15s;
+    }
+    .profile-field select:hover { border-color:#7ab9dc; background-color:#f2f9fe; }
+    .profile-field select:focus-visible { outline:none; border-color:#0284c7; box-shadow:0 0 0 3px rgba(14,165,233,.18); }
+    html[data-theme="dark"] .quick-filter-row .profile-content { border-color:#3c516b; }
+    html[data-theme="dark"] .profile-field select {
+      color:#e4eef8; background-color:#1b2b40; border-color:#4b5e76;
+      background-image:linear-gradient(45deg, transparent 50%, #b4c5d5 50%), linear-gradient(135deg, #b4c5d5 50%, transparent 50%);
+      background-position:calc(100% - 15px) calc(50% - 1px), calc(100% - 10px) calc(50% - 1px);
+      background-size:5px 5px, 5px 5px; background-repeat:no-repeat;
+    }
+    html[data-theme="dark"] .profile-field select:hover { background-color:#253a53; border-color:#6ba3c7; }
+    @media (max-width:749px) { .profile-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:11px; } }
+    @media (max-width:450px) { .profile-grid { grid-template-columns:minmax(0, 1fr); } }
+
+    /* Beta is limited to the calendar; the existing analysis remains unchanged. */
+    .calendar-tab-beta { display:inline-block; margin-left:3px; padding:2px 5px; border-radius:5px; color:#986000; background:#fff2d2; font-size:9px; font-weight:700; line-height:1; vertical-align:1px; }
+    .calendar-toolbar-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+    .calendar-toolbar-top .calendar-mode { flex:1; min-width:0; }
+    .calendar-beta-note { display:flex; align-items:center; gap:5px; flex:none; font-size:11px; color:#8a5b0c; }
+    .calendar-beta-note span:first-child { border-radius:5px; padding:3px 6px; background:#fff2d2; color:#986000; font-size:10px; font-weight:700; }
+    html[data-theme="dark"] .calendar-tab-beta, html[data-theme="dark"] .calendar-beta-note span:first-child { color:#ffe0a1; background:#5a401b; }
+    html[data-theme="dark"] .calendar-beta-note { color:#f4d39b; }
+
   </style>
 </head>
 <body>
   <div class="header">
     <div class="header-title-group">
       <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.10.0</div>
+      <div class="author">BetterSMS_1.10.1</div>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -760,41 +804,40 @@
           <label for="profile-math">Math Group</label>
           <select id="profile-math">
             <option value="ALL">全部組別（未設定）</option>
-            <option value="Gp1">Gp1 · M1</option><option value="Gp2">Gp2 · M2</option>
-            <option value="Gp3">Gp3</option><option value="Gp4">Gp4</option>
-            <option value="Gp5">Gp5</option><option value="Gp6">Gp6</option>
+            <option value="Gp1">Group 1</option><option value="Gp2">Group 2</option>
+            <option value="Gp3">Group 3</option><option value="Gp4">Group 4</option>
+            <option value="Gp5">Group 5</option><option value="Gp6">Group 6</option>
           </select>
         </div>
         <div class="profile-field">
           <label for="profile-x1">X1</label>
           <select id="profile-x1">
             <option value="ALL">全部 X1（未設定）</option>
-            <option value="PHY">PHY</option><option value="CHEM">CHEM</option>
-            <option value="HIST">HIST</option><option value="CHIS">CHIS</option>
-            <option value="JAP">JAP</option><option value="ECON">ECON</option>
+            <option value="PHY">Physics (LWY)</option><option value="CHEM">Chemistry (LCO)</option>
+            <option value="HIST">History (TKY)</option><option value="CHIS">Chinese History (HKC)</option>
+            <option value="JAP">Japanese (ATH)</option><option value="ECON">Economics (TYN)</option>
           </select>
         </div>
         <div class="profile-field">
           <label for="profile-x2">X2</label>
           <select id="profile-x2">
             <option value="ALL">全部 X2（未設定）</option>
-            <option value="BAFS">BAFS</option><option value="BIO">BIO</option>
-            <option value="CHEM">CHEM</option><option value="CHIS">CHIS</option>
-            <option value="TH">THS</option><option value="VA">VA</option>
+            <option value="BAFS">BAFS (TPY)</option><option value="BIO">Biology (YSL)</option>
+            <option value="CHEM">Chemistry (PTW)</option><option value="CHIS">Chinese History (WCL)</option>
+            <option value="TH">THS (CLY)</option><option value="VA">Visual Arts (LNF)</option>
           </select>
         </div>
         <div class="profile-field">
           <label for="profile-x3">X3</label>
           <select id="profile-x3">
             <option value="ALL">全部 X3（未設定）</option>
-            <option value="BIO">BIO</option><option value="ECON">ECON</option>
-            <option value="GEOG">GEOG</option><option value="HIST">HIST</option>
-            <option value="ICT">ICT</option><option value="PHY">PHY</option>
+            <option value="BIO">Biology (NWK)</option><option value="ECON">Economics (LYK)</option>
+            <option value="GEOG">Geography (LHH)</option><option value="HIST">History (ATH)</option>
+            <option value="ICT">ICT (YMT)</option><option value="PHY">Physics (FHM)</option>
           </select>
         </div>
 
       </div>
-      <p class="profile-help">Gp1 自動包含 M1；Gp2 自動包含 M2；Gp3–Gp6 不修讀 M1／M2。THS 是旅遊與款待（旅款）。功課、提醒和小測使用同一套選科。中文、英文和 STEAM 一律顯示；未設定的組別不會過濾；其他無法辨識的項目會保留並提示核對。</p>
     </div>
   </details>
   </div>
@@ -803,7 +846,7 @@
     <button type="button" id="tab-homework" class="list-tab" role="tab" aria-controls="homework-section" aria-selected="true"><span id="homework-tab-label">功課</span> <span id="tab-homework-count" class="tab-count">0</span></button>
     <button type="button" id="tab-reminders" class="list-tab" role="tab" aria-controls="reminders-section" aria-selected="false" tabindex="-1">提醒 <span id="tab-reminders-count" class="tab-count">0</span></button>
     <button type="button" id="tab-analysis" class="list-tab" role="tab" aria-controls="analysis-section" aria-selected="false" tabindex="-1">時間分析</button>
-    <button type="button" id="tab-calendar" class="list-tab" role="tab" aria-controls="calendar-section" aria-selected="false" tabindex="-1">月曆</button>
+    <button type="button" id="tab-calendar" class="list-tab" role="tab" aria-controls="calendar-section" aria-selected="false" tabindex="-1">月曆 <span class="calendar-tab-beta">Beta</span></button>
   </div>
   <div id="lists-panel" role="presentation">
     <section id="homework-section" class="list-section" role="tabpanel" aria-labelledby="tab-homework">
@@ -846,9 +889,12 @@
 
   <section id="calendar-section" class="calendar-section" role="tabpanel" aria-labelledby="tab-calendar" hidden>
     <div class="calendar-toolbar">
-      <div class="calendar-mode" role="group" aria-label="選擇月曆">
-        <button id="calendar-detention" type="button" aria-pressed="true">留堂月曆</button>
-        <button id="calendar-quiz" type="button" aria-pressed="false">小測月曆</button>
+      <div class="calendar-toolbar-top">
+        <div class="calendar-mode" role="group" aria-label="選擇月曆">
+          <button id="calendar-detention" type="button" aria-pressed="true">留堂月曆</button>
+          <button id="calendar-quiz" type="button" aria-pressed="false">小測月曆</button>
+        </div>
+        <div class="calendar-beta-note"><span>Beta</span><span>正在適配</span></div>
       </div>
       <div class="calendar-month-controls">
         <button id="calendar-previous" class="small-button" type="button" aria-label="上個月">‹</button>

@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.10.0';
+    const VERSION = '1.10.1';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -291,13 +291,14 @@
     }
 
     function renderControls() {
-        const selections = [state.mathGroup !== 'ALL' ? `Math ${state.mathGroup}` : '',
-            ...['x1', 'x2', 'x3'].map(key => state[key] !== 'ALL' ? `${key.toUpperCase()} ${state[key] === 'TH' ? 'THS' : state[key]}` : '')].filter(Boolean);
-        $('profile-summary-tag').textContent = selections.length ? selections.join(' · ') : '全部組別（未設定）';
         $('profile-math').value = state.mathGroup;
         $('profile-x1').value = state.x1;
         $('profile-x2').value = state.x2;
         $('profile-x3').value = state.x3;
+        // Display labels change, but the saved Gp1–Gp6 and subject codes do not.
+        const selections = [state.mathGroup !== 'ALL' ? `Math ${$('profile-math').selectedOptions[0].textContent}` : '',
+            ...['x1', 'x2', 'x3'].map(key => state[key] !== 'ALL' ? `${key.toUpperCase()} ${$(`profile-${key}`).selectedOptions[0].textContent}` : '')].filter(Boolean);
+        $('profile-summary-tag').textContent = selections.length ? selections.join(' · ') : '全部組別（未設定）';
         document.querySelectorAll('.date-btn').forEach(button => {
             const active = button.dataset.dateFilter === state.dateFilter;
             button.classList.toggle('active', active);

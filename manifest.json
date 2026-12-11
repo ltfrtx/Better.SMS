@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Better.SMS",
   "short_name": "BetterSMS",
-  "version": "1.10.0",
-  "description": "Better.SMS：選科篩選、功課、提醒、時間分析及月曆。",
+  "version": "1.10.1",
+  "description": "Better.SMS：選科篩選、功課、提醒、時間分析及月曆 Beta（正在適配）。",
   "permissions": [
     "activeTab",
     "storage"
@@ -13,7 +13,7 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Better.SMS — 功課、提醒、時間分析及月曆",
+    "default_title": "Better.SMS — 功課、提醒、時間分析及月曆 Beta",
     "default_icon": {
       "16": "icon16.png",
       "48": "icon48.png",
@@ -42,5 +42,5 @@
       "run_at": "document_idle"
     }
   ],
-  "version_name": "BetterSMS_1.10.0"
+  "version_name": "BetterSMS_1.10.1"
 }
