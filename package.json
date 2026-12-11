@@ -1,13 +1,17 @@
 {
-  "name": "better-sms-extension",
-  "version": "1.10.1",
+  "name": "bettersms-hybrid",
+  "version": "2.0.0",
   "private": true,
-  "description": "Better.SMS Chrome extension and parser tests",
+  "description": "Better.SMS independent Hybrid web and Chrome companion; fictional-only development tests",
   "scripts": {
-    "test": "node --test",
-    "check": "node --check content.js && node --check homework-parser.js && node --check date-utils.js && node --check sms-document.js && node --check sms-client.js && node --check subject-filter.js && node --check analysis-utils.js && node --check analysis-ui.js && node --check popup.js && node --check calendar-parser.js && node --check calendar-client.js && node --check calendar-ui.js"
+    "build": "python3 build.py",
+    "test": "node --test tests/*.test.js && node tests/sql-pglite.cjs",
+    "check": "node --check src/web/app.js && node --check src/extension/background.js && node --check src/extension/content.js"
   },
   "devDependencies": {
-    "jsdom": "^26.1.0"
+    "@electric-sql/pglite": "0.3.14",
+    "jsdom": "26.1.0",
+    "playwright": "1.54.2",
+    "terser": "5.51.4"
   }
 }

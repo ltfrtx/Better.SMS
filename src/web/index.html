@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Better.SMS Hybrid</title>
+<link rel="stylesheet" href="app.css">
+<script defer src="date-utils.js"></script>
+<script defer src="analysis-utils.js"></script>
+<script defer src="analysis-ui.js"></script>
+<script defer src="subject-filter.js"></script>
+<script defer src="model.js"></script>
+<script defer src="cloud.js"></script>
+<script defer src="bookmark-data.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header class="topbar"><div class="brand"><div class="mark" aria-hidden="true">B<span>.</span></div><div><strong>Better.SMS</strong><small>HYBRID · 私人同步</small></div></div><span class="top-tag">iPad + Chrome</span></header>
+<main class="shell">
+<section id="login-card" class="login-grid">
+  <div class="welcome"><div class="eyebrow">YOUR SCHOOL DAY, IN SYNC</div><h1>把功課與日程，<br>帶到每個裝置。</h1><p>在 iPad 手動讀取 SMS；電腦可用獨立插件同步。同一個雲端帳號，隨時查看上次成功的資料。</p><div class="welcome-pills"><span>功課與提醒</span><span>時間分析</span><span>小測與留堂</span></div></div>
+  <div class="panel login-panel"><span class="eyebrow">WELCOME BACK</span><h2>登入雲端帳號</h2><p>使用你自行建立的 Better.SMS 帳號。<strong>不要輸入 SMS 密碼。</strong></p>
+    <form id="login-form"><label for="email">電郵地址</label><input id="email" type="email" autocomplete="username" required maxlength="254" placeholder="你的雲端帳號電郵"><label for="password">雲端帳號密碼</label><input id="password" type="password" autocomplete="current-password" required maxlength="1024" placeholder="非 SMS 密碼"><button class="primary full" id="login-button" type="submit" data-busy-disable>登入</button></form>
+    <p id="login-status" class="status" role="status" aria-live="polite"></p><div class="privacy-mini">以 HTTPS、登入及帳號隔離保護；不是端對端加密，專案管理員可能讀取資料。</div>
+  </div>
+</section>
+<section id="signed-in" hidden>
+ <div class="page-head"><div><div class="eyebrow">YOUR DASHBOARD</div><h1>今天也，從容一點。</h1><p class="muted">你的功課、提醒與月曆，集中在這裏。</p></div><div class="head-actions"><button id="read-button" class="secondary" data-busy-disable>重新讀取雲端</button><button id="logout-button" class="quiet" data-busy-disable>登出</button></div></div>
+ <div class="cloud-strip"><span class="cloud-dot" aria-hidden="true"></span><span id="cloud-summary">正在讀取雲端…</span><span id="revision-label" class="revision"></span></div>
+ <p id="global-status" class="status" role="status" aria-live="polite"></p>
+ <details class="panel sync-panel" id="sync-panel" open><summary><span><b>同步 SMS 資料</b><small>手動擷取或設定電腦定時同步</small></span><span class="chevron">⌄</span></summary>
+  <div class="sync-inner"><div class="sync-description" id="web-sync-description">iPad：先選日期／月份，由這裏開啟 SMS；登入後在新分頁按書籤，再回來預覽和確認。</div><div class="sync-description" id="desktop-sync-description" hidden>電腦：先登入並保留一個 SMS 學生分頁。按同步會分別讀取功課、提醒、小測和留堂。</div>
+   <div class="sync-fields"><label>功課由此日開始<input type="date" id="from-date"></label><label>月曆月份<input type="month" id="sync-month"></label></div>
+   <div id="web-sync-controls"><div class="button-row"><button id="open-homework" class="primary" data-busy-disable>開啟 SMS 功課</button><button id="open-quiz" class="secondary" data-busy-disable>開啟小測</button><button id="open-detention" class="secondary" data-busy-disable>開啟留堂</button></div>
+    <details class="bookmark-help"><summary>首次設定 iPad Safari 書籤</summary><ol><li>在 Safari 將任何頁面加到書籤，名稱可改為「Better.SMS 同步」。</li><li>按下方複製，編輯該書籤，將<strong>網址整段</strong>換成複製的程式碼。</li><li>從本頁按上面的按鈕開啟 SMS，登入後在 SMS 頁點這個書籤；回到本頁確認預覽。</li></ol><p>書籤只在指定 SMS 網址執行，傳送已解析的項目；不傳整頁原始碼、密碼或 Cookie。此書籤只連接本網址的 Better.SMS 分頁。</p><label for="bookmark-code">書籤網址</label><textarea id="bookmark-code" rows="2" readonly spellcheck="false"></textarea><button id="copy-bookmark" class="secondary" data-busy-disable>複製書籤網址</button><p id="bookmark-status" class="status" aria-live="polite"></p></details>
+    <div id="capture-preview" class="capture-preview" hidden><b>已收到資料，尚未上傳</b><p id="capture-summary"></p><details><summary>查看已擷取的項目</summary><div id="preview-items" class="preview-list"></div></details><div class="button-row"><button id="confirm-capture" class="primary" data-busy-disable>確認同步至雲端</button><button id="cancel-capture" class="quiet" data-busy-disable>取消</button></div><p class="micro">先核對數量和日期。若另一部裝置已更新，會拒絕覆蓋並要求重新擷取。</p></div>
+   </div>
+   <div id="desktop-sync-controls" hidden><div class="button-row"><button id="desktop-open-sms" class="secondary" data-busy-disable>開啟 SMS</button><button id="desktop-sync" class="primary" data-busy-disable>同步 SMS</button></div><label class="auto-row"><input type="checkbox" id="auto-sync" data-busy-disable> 約每小時嘗試自動同步</label><p class="micro">自動同步只讀取當日起的功課和當月月曆。睡眠、關機、Chrome 關閉、登入失效或 SMS 分頁不可用時不保證執行。</p><p id="desktop-status" class="status" aria-live="polite"></p></div>
+   <p id="capture-status" class="status" aria-live="polite"></p><p class="micro caution">月曆為 Beta：留堂有紀錄月份的解析尚未以真實非空頁驗證；不完整時不覆蓋舊資料。所有資料請以 SMS 原頁為準。</p>
+  </div>
+ </details>
+ <div class="workspace-head"><div><span class="eyebrow">YOUR SPACE</span><h2>學習總覽</h2></div><details class="profile-details" id="profile-details"><summary>⚙ 選科設定</summary><div class="profile-pop panel"><h3>選科設定</h3><p class="micro">中文、英文及 STEAM 保留；無法確定的組別會顯示提示，不會悄悄隱藏。</p><div class="profile-grid"><label>Math Group<select id="profile-math"></select></label><label>X1<select id="profile-x1"></select></label><label>X2<select id="profile-x2"></select></label><label>X3<select id="profile-x3"></select></label></div><p class="micro">Group 1 對應 M1；Group 2 對應 M2；Group 3–6 不修延伸單元。</p><details class="mapping"><summary>沿用 1.10.1 老師代號對照（可選）</summary><p>為避免公開私人代號，程式沒有內置對照。可選取原版資料夾內的 <code>subject-filter.js</code>：只在裝置上抽取對照；按「儲存設定」後，代號會與選科設定同步到你的私人雲端，<strong>整個檔案不會上傳</strong>。</p><label class="file-label">選擇原版 subject-filter.js<input id="legacy-map-file" type="file" accept=".js,text/javascript,text/plain"></label><p id="mapping-status" class="status" aria-live="polite"></p></details><div class="button-row"><button id="save-profile" class="primary" data-busy-disable>儲存設定</button><button id="reset-profile" class="quiet" data-busy-disable>放棄未儲存修改</button></div><p id="profile-status" class="status" aria-live="polite"></p></div></details></div>
+ <nav class="tabs" aria-label="功能頁籤"><button class="tab active" data-tab="homework" aria-current="page">功課 <span id="homework-count">0</span></button><button class="tab" data-tab="reminders">提醒 <span id="reminder-count">0</span></button><button class="tab" data-tab="analysis">時間分析</button><button class="tab" data-tab="calendar">月曆 <i>Beta</i></button></nav>
+ <section id="list-tools" class="filterbar"><label>日期範圍<select id="date-filter"><option value="ALL">全部已載入</option><option value="TODAY">今天</option><option value="TOMORROW">明天</option><option value="NEXT_SCHOOL_DAY">下個上學天</option><option value="NEXT_7_DAYS">未來 7 天</option><option value="NEXT_WEEK">下星期</option><option value="CUSTOM">指定日期</option></select></label><label id="custom-date-label" hidden>指定日期<input id="custom-date" type="date"></label><span class="micro">下個上學天只跳過週末，未排除假期。</span></section>
+ <p id="coverage-note" class="coverage" hidden></p>
+ <section id="homework-view" class="view"><div class="section-head"><h3>功課</h3><span>勾選後同步完成狀態</span></div><div id="homework-list" class="record-grid"></div></section>
+ <section id="reminders-view" class="view" hidden><div class="section-head"><h3>提醒</h3><span>和功課分開顯示</span></div><div id="reminders-list" class="record-grid"></div></section>
+ <section id="analysis-view" class="view" hidden><div class="section-head"><h3>時間分析</h3><span>只計篩選內未完成功課</span></div><div id="analysis-content"></div></section>
+ <section id="calendar-view" class="view" hidden><div class="section-head"><h3>月曆 <span class="beta">Beta</span></h3><span>依所選月份顯示</span></div><div class="calendar-toolbar"><div class="segmented"><button id="calendar-quiz" class="selected" data-kind="quiz">小測</button><button id="calendar-detention" data-kind="detention">留堂</button></div><button id="month-prev" class="icon-button" aria-label="上個月">‹</button><label class="visually-hidden" for="calendar-month">月份</label><input type="month" id="calendar-month"><button id="month-next" class="icon-button" aria-label="下個月">›</button><button id="delete-month" class="quiet" data-busy-disable>清除本月快取</button></div><p id="calendar-notice" class="micro caution"></p><div id="calendar-content"></div></section>
+ <details class="panel data-panel"><summary>資料與私隱</summary><p>雲端儲存已解析的功課、提醒、完成狀態、選科及老師代號對照、所選月份的小測與留堂；不儲存 SMS 密碼、Cookie 或整頁原始碼。HTTPS、登入和 RLS 提供傳輸及帳號隔離，但不是端對端加密，專案管理員可能讀取內容。請勿在共用裝置保持登入。</p><div class="button-row"><button id="export-data" class="secondary" data-busy-disable>下載自己的 JSON 備份</button><button id="clear-data" class="danger" data-busy-disable>清除我的雲端資料</button></div><p class="micro">清除會以空白資料取代目前帳號的內容並保留版本號以防舊裝置覆蓋；不保證立即清除服務商的備份或日誌。</p></details>
+ <footer>Better.SMS Hybrid · 使用前請核對學校政策與 SMS 原頁</footer>
+</section>
+</main>
+</body></html>

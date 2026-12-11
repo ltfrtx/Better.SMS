@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f4f8fc">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Better.SMS · Hybrid 虛構同步測試</title>
+  <style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",sans-serif;color:#15354c;background:#f3f7fb;font-synthesis:none;line-height:1.55;--blue:#1178b4;--navy:#123e5a;--muted:#60798b;--border:#dae7ef;--green:#0b9b7d}*{box-sizing:border-box}body{margin:0}button,input,textarea{font:inherit}button,a{touch-action:manipulation}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.56}a{color:#0879ad}.skip{position:absolute;left:12px;top:-80px;background:white;padding:9px;z-index:10}.skip:focus{top:10px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.topbar{background:#fff;border-bottom:1px solid #e3edf3}.topbar-inner{max-width:1100px;padding:15px 26px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:12px}.brand{display:flex;align-items:center;gap:11px}.brand-logo{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:#123f5d;color:#fff;font-size:23px;font-weight:800}.brand-logo span{color:#74dec9}.brand strong,.brand small{display:block}.brand strong{font-size:17px;line-height:1.2}.brand small{font-size:11px;color:#718999;letter-spacing:.04em;margin-top:3px}.demo-badge,.step-chip,.status-pill{display:inline-flex;align-items:center;gap:7px;border-radius:999px;font-size:11px;letter-spacing:.05em;font-weight:800;padding:7px 11px;background:#e9f5f2;color:#13846e}.demo-badge i,.status-pill i{width:7px;height:7px;border-radius:50%;background:#20af8e}.shell{max-width:1100px;margin:auto;padding:30px 26px 50px}.hero{background:linear-gradient(115deg,#e9f5fc 0%,#effaf7 100%);border:1px solid #d8ebf3;border-radius:23px;display:flex;align-items:center;justify-content:space-between;gap:30px;padding:37px 42px;margin-bottom:20px;overflow:hidden}.eyebrow{font-size:10px;letter-spacing:.16em;font-weight:850;color:#1684a7;margin:0 0 9px}.hero h1{font-size:clamp(30px,4.5vw,46px);line-height:1.2;letter-spacing:-.035em;margin:0;color:#123c59}.lead{max-width:610px;margin:15px 0;color:#4b6e80;font-size:15px}.hero-tags{display:flex;gap:7px;flex-wrap:wrap}.hero-tags span{padding:5px 9px;background:#ffffffb5;border:1px solid #e0edf2;color:#4e7385;font-weight:700;font-size:11px;border-radius:8px}.hero-mark{width:165px;height:155px;flex:none;position:relative}.screen{position:absolute;left:15px;top:11px;width:107px;height:126px;border:9px solid #69b9d6;border-radius:20px;background:#fff;color:#8ccbdc;display:grid;place-items:center;font-size:52px;box-shadow:0 15px 30px #4b9abc25}.sync-icon{position:absolute;right:9px;top:24px;border-radius:50%;background:#10a886;color:white;width:41px;height:41px;text-align:center;line-height:41px;font-size:31px}.cloud-icon{position:absolute;right:0;bottom:2px;font-size:42px;color:#85bedd;filter:drop-shadow(0 6px 5px #aad2dc66)}.notice{display:flex;gap:13px;border:1px solid #cde5e9;background:#edf8f7;border-radius:16px;padding:17px 19px;margin-bottom:18px}.notice-icon{display:grid;place-items:center;flex:none;width:25px;height:25px;border-radius:50%;background:#d3efea;color:#168673;font-weight:800}.notice strong{font-size:14px}.notice p{margin:3px 0 0;color:#507786;font-size:13px}.card,.sync-card{background:#fff;border:1px solid var(--border);border-radius:19px;padding:26px;margin-bottom:17px;box-shadow:0 7px 24px #20496508}.section-head,.sync-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.section-head h2,.sync-top h2{font-size:22px;line-height:1.25;letter-spacing:-.025em;margin:0 0 7px}.section-head p:not(.eyebrow),.sync-top p:not(.eyebrow){font-size:13px;color:var(--muted);margin:0}.step-chip{background:#eff6fb;color:#4882a3;white-space:nowrap}.login-form{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin:22px 0 7px}.login-form label{font-weight:750;font-size:12px;color:#44667a;display:grid;gap:7px}.login-form input,textarea{width:100%;min-width:0;border:1px solid #cbdde7;border-radius:10px;padding:11px 12px;background:#fbfdff;color:#173b50;outline:none}.login-form input:focus,textarea:focus{border-color:#2499cb;box-shadow:0 0 0 3px #d8f1fa}.button{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:43px;padding:9px 15px;border-radius:10px;border:1px solid transparent;font-weight:750;font-size:13px;text-decoration:none;white-space:normal}.primary{background:#127eb7;color:#fff}.primary:hover{background:#0c6d9f}.secondary{background:#edf6fb;border-color:#d6eaf4;color:#1473a5}.secondary:hover{background:#e1f1f8}.quiet{background:#fff;border-color:#dce9ef;color:#547789}.quiet:hover{background:#f7fbfd}.helper{color:#718999;font-size:12px;line-height:1.6}.help-detail{margin-top:15px;border-top:1px solid #edf3f7;padding-top:14px}.help-detail summary{cursor:pointer;font-size:13px;color:#1a789e;font-weight:750}.help-detail p,.desktop-card>p{color:#5d7b8d;font-size:13px}.sync-card{border-color:#cde8e4;background:linear-gradient(130deg,#fff,#fbfffe)}.sync-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:21px 0}.sync-meta div{background:#f4faf9;border:1px solid #e0f1ed;border-radius:11px;padding:12px}.sync-meta dt{font-size:11px;color:#72928e}.sync-meta dd{margin:4px 0 0;font-size:13px;font-weight:800;overflow-wrap:anywhere}.sync-actions,.inline-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.steps{counter-reset:steps;list-style:none;padding:0;margin:22px 0 0}.steps li{position:relative;padding-left:42px;margin:0 0 24px}.steps li:before{counter-increment:steps;content:counter(steps);position:absolute;left:0;top:0;width:28px;height:28px;display:grid;place-items:center;border-radius:50%;background:#e2f2f8;color:#1686b5;font-weight:800;font-size:12px}.steps li strong{font-size:14px}.steps li p{margin:5px 0 10px;color:#668395;font-size:12px}.steps li:last-child{margin-bottom:0}.steps textarea{resize:vertical;min-height:80px;font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;line-height:1.4;color:#567181}.inline-actions{margin-top:9px}code{font-family:ui-monospace,monospace;color:#2c718c}.records{padding:12px 2px 0}.record-count{display:flex;gap:10px;margin:18px 0}.record-count span{background:#eaf3f9;color:#4c788e;border-radius:10px;padding:7px 11px;font-size:12px;font-weight:750}.record-count strong{display:inline-grid;place-items:center;background:white;color:#147dad;min-width:23px;height:23px;padding:0 5px;border-radius:7px;margin-left:4px}.record-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.record-card{background:#fff;border:1px solid #dce8f0;border-radius:13px;padding:15px;min-height:120px}.record-card .record-subject{font-size:13px;color:#1478a6;font-weight:850}.record-card p{font-size:13px;margin:7px 0}.record-card small{font-size:11px;color:#7891a0}.record-card .record-type{float:right;color:#91a8b5;font-size:10px;font-weight:750}.error{color:#b44c3f!important}.success{color:#0b8d70!important}.fixture-head{margin:10px 0 22px}.fixture-head h1{margin:0 0 6px;font-size:32px;line-height:1.25}.fixture-head p{color:#6b8698;font-size:14px}.fixture-card{background:#fff;border:1px solid var(--border);border-radius:18px;padding:22px;margin-bottom:16px}.fixture-list{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:16px}.fixture-row{border:1px solid #e3edf3;border-radius:10px;padding:12px;background:#fbfdff;font-size:12px}.fixture-row strong{display:block;color:#177fa9;margin-bottom:5px}.fixture-row span{display:block;color:#577587}.fixture-status{background:#eef7fb;border-radius:10px;padding:10px 13px;font-size:12px;color:#477b94;margin:12px 0}.fixture-note{font-size:12px;color:#728b9a}footer{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #e1ebf1;margin-top:30px;padding:20px 3px 0;color:#8ca0ad;font-size:11px}footer strong{color:#6f8795}.noscript{max-width:700px;margin:15px auto;padding:12px;background:#fff8de}[hidden]{display:none!important}@media(max-width:700px){.topbar-inner{padding:13px 17px}.shell{padding:18px 15px 40px}.hero{padding:25px 23px;min-height:220px}.hero h1{font-size:31px}.lead{font-size:13px}.hero-mark{transform:scale(.7);transform-origin:right center;margin-left:-35px;margin-right:-5px}.card,.sync-card{padding:20px}.login-form{grid-template-columns:1fr}.login-form .button{width:100%}.record-grid,.fixture-list{grid-template-columns:repeat(2,1fr)}.sync-meta{grid-template-columns:1fr;gap:7px}.sync-meta div{display:flex;justify-content:space-between;gap:12px;align-items:center}.sync-meta dd{margin:0;text-align:right}.demo-badge{font-size:9px}.section-head h2,.sync-top h2{font-size:19px}.step-chip{font-size:9px}.fixture-head h1{font-size:25px}}@media(max-width:390px){.hero-mark{display:none}.record-grid,.fixture-list{grid-template-columns:1fr}footer{display:block}footer span{display:block;margin-top:3px}}
+
+</style>
+  
+  
+  
+</head>
+<body>
+<a class="skip" href="#main">跳至主要內容</a>
+<header class="topbar"><div class="topbar-inner"><div class="brand"><span class="brand-logo">B<span>·</span></span><span><strong>Better.SMS</strong><small>Hybrid 同步測試</small></span></div><span class="demo-badge"><i></i> FICTIONAL DEMO</span></div></header>
+<main class="shell" id="main">
+  <section class="hero"><div><p class="eyebrow">BETTER.SMS / HYBRID DEMO</p><h1>iPad 與電腦，<br>同步虛構例子。</h1><p class="lead">以 Safari 書籤及獨立電腦測試插件，嘗試把固定示範內容同步到同一個測試帳號。</p><div class="hero-tags"><span>iPad 手動書籤</span><span>電腦定時嘗試</span><span>獨立測試雲端</span></div></div><div class="hero-mark" aria-hidden="true"><span class="screen">▤</span><span class="sync-icon">↻</span><span class="cloud-icon">☁</span></div></section>
+  <aside class="notice"><span class="notice-icon" aria-hidden="true">i</span><div><strong>這是真實雲端上的「虛構資料」測試</strong><p>不連接真實學校 SMS，亦不能讀取真實功課。請勿在此輸入 SMS 密碼、Cookie 或個人功課。雲端只儲存固定例子的選擇、來源、時間、版本及測試帳號識別；專案管理員可存取，這不是端到端加密。</p></div></aside>
+
+  <section class="card auth-card" id="login-card" aria-labelledby="login-heading">
+    <div class="section-head"><div><p class="eyebrow">01 / TEST ACCOUNT</p><h2 id="login-heading">登入雲端測試帳號</h2><p>iPad 和電腦測試插件請使用同一個<strong>測試帳號</strong>；它不是你的 SMS 帳號。</p></div><span class="step-chip">獨立帳號</span></div>
+    <form id="login-form" class="login-form" novalidate>
+      <label>測試帳號電郵<input id="test-email" type="email" autocomplete="username" required maxlength="254" placeholder="在測試專案內建立的帳號"></label>
+      <label>測試帳號密碼<input id="test-password" type="password" autocomplete="current-password" required maxlength="1024" placeholder="不要使用 SMS 密碼"></label>
+      <button class="button primary" type="submit" id="login-button">登入測試帳號 <span aria-hidden="true">→</span></button>
+    </form>
+    <p id="login-status" class="helper" role="status" aria-live="polite">登入資料只直接傳到這個獨立測試專案的 Supabase Auth；請不要在對話中提供密碼。</p>
+    <details class="help-detail"><summary>還沒有測試帳號？</summary><p>請由你在 <strong>BetterSMS</strong> 測試專案的 Supabase Dashboard → Authentication → Users → Add user → Create new user 建立一個測試使用者。使用你控制的電郵及與 SMS 完全不同的獨立密碼。只為這個測試使用者勾選 Auto Confirm User（自動確認，不會寄驗證信）；不要關閉整個專案的電郵確認設定。</p><p>Supabase Auth 會儲存該帳號電郵及密碼雜湊；不要把密碼貼到對話。此示範已關閉公開註冊，帳號須由管理員建立。</p></details>
+  </section>
+
+  <div id="signed-in" hidden>
+    <section class="sync-card" aria-labelledby="sync-heading">
+      <div class="sync-top"><div><p class="eyebrow">02 / CLOUD STATUS</p><h2 id="sync-heading">同步狀態</h2><p id="sync-description">正在讀取虛構測試狀態…</p></div><span class="status-pill"><i></i><span id="sync-label">已登入</span></span></div>
+      <dl class="sync-meta"><div><dt>最後更新</dt><dd id="last-time">—</dd></div><div><dt>資料來源</dt><dd id="last-source">—</dd></div><div><dt>雲端版本</dt><dd id="last-revision">—</dd></div></dl>
+      <div class="sync-actions"><button class="button secondary" id="refresh-button" type="button">↻ 重新讀取雲端</button><button class="button quiet" id="logout-button" type="button">只登出此裝置</button></div>
+      <p class="helper">頁面開啟時會嘗試更新；背景暫停、網絡中斷、電腦休眠或登入失效都可能令資料較舊。這不等於電腦離線。</p>
+    </section>
+    <section class="card setup-card" aria-labelledby="setup-heading">
+      <div class="section-head"><div><p class="eyebrow">03 / IPAD BOOKMARK</p><h2 id="setup-heading">iPad：用書籤更新</h2><p>設定一次書籤，再從下面開啟虛構 SMS 測試頁。</p></div><span class="step-chip">手動觸發</span></div>
+      <ol class="steps"><li><strong>複製書籤程式碼</strong><p>編輯 Safari 書籤，將網址整段替換成下方內容；須保留開頭的 <code>javascript:</code>。</p><label class="sr-only" for="bookmark-code">虛構同步書籤程式碼</label><textarea id="bookmark-code" readonly rows="3" spellcheck="false"></textarea><div class="inline-actions"><button class="button secondary" id="copy-button" type="button">複製書籤程式碼</button><span class="helper" id="copy-status" role="status" aria-live="polite">只會在指定的虛構測試頁運作。</span></div></li><li><strong>開啟虛構頁並點書籤</strong><p>按下面按鈕開啟新分頁；在虛構頁點書籤，再切回本頁查看雲端結果。可在虛構頁加入一項示範功課後再試一次。</p><button class="button primary" id="open-fixture" type="button">開啟虛構 SMS 測試頁 <span aria-hidden="true">↗</span></button><p class="helper" id="capture-status" role="status" aria-live="polite">請保持此頁與虛構測試頁同時開啟。</p></li></ol>
+    </section>
+    <section class="card desktop-card" aria-labelledby="desktop-heading"><div class="section-head"><div><p class="eyebrow">04 / DESKTOP EXTENSION</p><h2 id="desktop-heading">電腦：測試插件</h2><p>獨立虛構版插件只讀取指定的示範頁，可手動同步，或在電腦及 Chrome 運作時嘗試約每小時更新。</p></div><span class="step-chip">僅供桌面</span></div><p>請從交付說明下載並載入測試插件；登入相同測試帳號後開啟它的虛構測試頁。它不會讀取真實 SMS，也不會取代 1.10.1。</p><a id="extension-download" class="button secondary" href="hybrid-extension.zip" download>下載電腦虛構測試插件 ↓</a></section>
+    <section class="records" aria-labelledby="records-heading"><div class="section-head"><div><p class="eyebrow">05 / FICTIONAL RECORDS</p><h2 id="records-heading">固定示範資料</h2><p>資料內容寫在程式內，雲端只同步是否加入第七項。</p></div><button class="button quiet" id="reset-button" type="button">重設虛構例子</button></div><div class="record-count"><span>功課 <strong id="homework-count">6</strong></span><span>提醒 <strong id="reminder-count">3</strong></span></div><div id="record-grid" class="record-grid"></div></section>
+  </div>
+  <footer><strong>Better.SMS</strong><span>Hybrid 虛構測試 · 真實 SMS 尚未整合</span></footer>
+</main>
+<noscript><p class="noscript">此虛構測試需要啟用 JavaScript。</p></noscript>
+<script>
+/* Fixed fictional fixtures only. Never load records from the real SMS. */
+(function (root) {
+  'use strict';
+  const examples = Object.freeze([
+    {id:'demo-h1',kind:'homework',subject:'中文',text:'虛構例子：整理閱讀筆記',detail:'示範課堂 · 20 分鐘'},
+    {id:'demo-h2',kind:'homework',subject:'數學',text:'虛構例子：完成練習題',detail:'示範課堂 · 25 分鐘'},
+    {id:'demo-h3',kind:'homework',subject:'數學',text:'虛構例子：延伸思考題',detail:'示範課堂 · 15 分鐘'},
+    {id:'demo-h4',kind:'homework',subject:'英文',text:'虛構例子：整理詞語',detail:'示範課堂 · 30 分鐘'},
+    {id:'demo-h5',kind:'homework',subject:'科學',text:'虛構例子：完成觀察記錄',detail:'示範課堂 · 35 分鐘'},
+    {id:'demo-h6',kind:'homework',subject:'人文',text:'虛構例子：閱讀短文',detail:'示範課堂 · 30 分鐘'},
+    {id:'demo-r1',kind:'reminder',subject:'英文',text:'虛構提醒：帶備閱讀材料',detail:'示範課堂'},
+    {id:'demo-r2',kind:'reminder',subject:'STEAM',text:'虛構提醒：準備活動用品',detail:'示範課堂'},
+    {id:'demo-r3',kind:'reminder',subject:'科學',text:'虛構提醒：帶備練習簿',detail:'示範課堂'},
+    {id:'demo-h-extra',kind:'homework',subject:'英文',text:'虛構新增：完成閱讀小練習',detail:'示範課堂 · 10 分鐘',optional:true}
+  ].map(Object.freeze));
+  const requiredIds = Object.freeze(examples.filter(x => !x.optional).map(x => x.id));
+  const extraId = 'demo-h-extra';
+  function rows(hasExtra) {
+    return examples.filter(x => hasExtra === true || !x.optional).map(x => ({...x}));
+  }
+  // The only information derived from the fictional DOM is one boolean.
+  // Reject missing, duplicate or unexpected IDs; never transmit page text.
+  function readFixture(fixture) {
+    if (!fixture || fixture.getAttribute('data-bsms-fixture') !== 'hybrid-fictional-v1') return null;
+    const ids = Array.from(fixture.querySelectorAll('[data-demo-id]'), n => n.getAttribute('data-demo-id'));
+    if (ids.length !== requiredIds.length && ids.length !== requiredIds.length + 1) return null;
+    const seen = new Set(ids);
+    if (seen.size !== ids.length || !requiredIds.every(id => seen.has(id))) return null;
+    if (ids.length === requiredIds.length + 1 && !seen.has(extraId)) return null;
+    return {hasExtra:seen.has(extraId)};
+  }
+  const api = Object.freeze({rows, readFixture, requiredIds, extraId});
+  root.BSMSHybridFiction = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(globalThis);
+
+</script>
+<script>
+/* Fictional-only Supabase client. No SMS host, password, cookie or HTML. */
+(function (root) {
+  'use strict';
+  const ORIGIN = 'https://vatezubbamkrilnuuxqq.supabase.co';
+  // This is a deliberately public, low-privilege publishable key, NOT a secret.
+  const PUBLIC_KEY = 'sb_publishable_61erlRoTyZGr8auosseMPw_PfCbrsbR';
+  const SOURCE = Object.freeze(['ipad_bookmark','desktop_manual','desktop_auto']);
+  const ROUTES = Object.freeze({
+    signIn:'/auth/v1/token?grant_type=password',
+    refresh:'/auth/v1/token?grant_type=refresh_token',
+    logout:'/auth/v1/logout?scope=local',
+    state:'/rest/v1/bettersms_demo_state_v1?select=revision,has_extra,source,synced_at',
+    commit:'/rest/v1/rpc/bettersms_demo_commit_v1'
+  });
+  class DemoError extends Error {
+    constructor(code) { super(code); this.name='DemoError'; this.code=code; }
+  }
+  async function request(route, options={}) {
+    if (!Object.prototype.hasOwnProperty.call(ROUTES, route)) throw new DemoError('BAD_ROUTE');
+    const headers = {'apikey':PUBLIC_KEY, 'Accept':'application/json'};
+    if (options.accessToken) headers.Authorization = 'Bearer '+options.accessToken;
+    if (options.body !== undefined) headers['Content-Type']='application/json';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let res;
+    try {
+      res = await fetch(ORIGIN+ROUTES[route], {
+        method:options.method || 'GET', headers,
+        body:options.body === undefined ? undefined : JSON.stringify(options.body),
+        cache:'no-store', credentials:'omit', redirect:'error', referrerPolicy:'no-referrer',
+        signal:controller.signal
+      });
+    } catch (_) {
+      throw new DemoError('NETWORK');
+    } finally { clearTimeout(timer); }
+    let data=null;
+    if (res.status !== 204) { try { data=await res.json(); } catch (_) {} }
+    if (!res.ok) {
+      if (route==='commit' && data && data.code==='P0001' && data.message==='revision_conflict') throw new DemoError('CONFLICT');
+      if (route==='signIn' && (res.status===400 || res.status===401 || res.status===403)) throw new DemoError('LOGIN_FAILED');
+      if (route==='refresh' && (res.status===400 || res.status===401 || res.status===403)) throw new DemoError('SESSION_EXPIRED');
+      if (res.status===401 || res.status===403) throw new DemoError('SESSION_EXPIRED');
+      if (res.status===429) throw new DemoError('RATE_LIMIT');
+      throw new DemoError('SERVER');
+    }
+    return data;
+  }
+  function normalizeSession(data) {
+    if (!data || typeof data.access_token!=='string' || !data.access_token ||
+        typeof data.refresh_token!=='string' || !data.refresh_token) throw new DemoError('BAD_SESSION');
+    const ttl=Number(data.expires_in);
+    let expiresAt=Number(data.expires_at);
+    if (!Number.isFinite(expiresAt) || expiresAt<=0) expiresAt=Math.floor(Date.now()/1000)+(Number.isFinite(ttl) && ttl>0 ? ttl : 3600);
+    return {access_token:data.access_token,refresh_token:data.refresh_token,expires_at:expiresAt};
+  }
+  async function signIn(email,password) {
+    if (typeof email!=='string' || !email.trim() || email.length>254 || typeof password!=='string' || !password || password.length>1024) throw new DemoError('BAD_INPUT');
+    return normalizeSession(await request('signIn',{method:'POST',body:{email:email.trim(),password}}));
+  }
+  async function refreshSession(session) {
+    if (!session || typeof session.refresh_token!=='string' || !session.refresh_token) throw new DemoError('SESSION_EXPIRED');
+    return normalizeSession(await request('refresh',{method:'POST',body:{refresh_token:session.refresh_token}}));
+  }
+  async function signOut(session) {
+    if (!session || !session.access_token) return;
+    await request('logout',{method:'POST',accessToken:session.access_token});
+  }
+  function normalizeState(row) {
+    if (!row || !Number.isSafeInteger(Number(row.revision)) || Number(row.revision)<1 ||
+        typeof row.has_extra!=='boolean' || !SOURCE.includes(row.source) ||
+        typeof row.synced_at!=='string' || !Number.isFinite(Date.parse(row.synced_at))) throw new DemoError('BAD_STATE');
+    return {revision:Number(row.revision),hasExtra:row.has_extra,source:row.source,syncedAt:row.synced_at};
+  }
+  async function readState(session) {
+    if (!session || !session.access_token) throw new DemoError('SESSION_EXPIRED');
+    const data=await request('state',{accessToken:session.access_token});
+    if (!Array.isArray(data) || data.length>1) throw new DemoError('BAD_STATE');
+    return data.length===0 ? {revision:0,hasExtra:false,source:null,syncedAt:null} : normalizeState(data[0]);
+  }
+  async function commitState(session,expectedRevision,hasExtra,source) {
+    if (!session || !session.access_token) throw new DemoError('SESSION_EXPIRED');
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision<0 || expectedRevision>=Number.MAX_SAFE_INTEGER ||
+        typeof hasExtra!=='boolean' || !SOURCE.includes(source)) throw new DemoError('BAD_INPUT');
+    const data=await request('commit',{method:'POST',accessToken:session.access_token,
+      body:{p_expected_revision:expectedRevision,p_has_extra:hasExtra,p_source:source}});
+    if (!Array.isArray(data) || data.length!==1) throw new DemoError('BAD_STATE');
+    const row=normalizeState(data[0]);
+    if (row.revision!==expectedRevision+1 || row.hasExtra!==hasExtra || row.source!==source) throw new DemoError('BAD_STATE');
+    return row;
+  }
+  // Demo data is add-only: an old fixture without the extra example must not
+  // erase an example already received from the other device. CAS still detects
+  // simultaneous updates. This is not a production deletion/merge policy.
+  function mergeExtra(cloudValue,capturedValue) {
+    if (typeof cloudValue!=='boolean' || typeof capturedValue!=='boolean') throw new DemoError('BAD_INPUT');
+    return cloudValue || capturedValue;
+  }
+  function sessionManager(store) {
+    let generation=0;
+    let inFlight=null;
+    async function save(session) { generation++; await store.set(normalizeSession(session)); }
+    async function clear() { generation++; await store.remove(); }
+    async function peek() { return await store.get(); }
+    async function getValid() {
+      const start=generation;
+      const session=await store.get();
+      if (!session || !session.access_token || !session.refresh_token || !Number.isFinite(session.expires_at)) throw new DemoError('SESSION_EXPIRED');
+      if (session.expires_at>Math.floor(Date.now()/1000)+60) return session;
+      if (inFlight) return inFlight;
+      inFlight=(async()=>{
+        try {
+          const refreshed=await refreshSession(session);
+          if (generation!==start) throw new DemoError('SESSION_CHANGED');
+          await store.set(refreshed);
+          return refreshed;
+        } catch (e) {
+          if (e && e.code==='SESSION_EXPIRED' && generation===start) await clear();
+          throw e;
+        } finally { inFlight=null; }
+      })();
+      return inFlight;
+    }
+    return Object.freeze({save,clear,peek,getValid});
+  }
+  const api=Object.freeze({ORIGIN,signIn,signOut,readState,commitState,mergeExtra,sessionManager,DemoError});
+  root.BSMSHybridCloud=api;
+  if (typeof module!=='undefined' && module.exports) module.exports=api;
+})(globalThis);
+
+</script>
+<script>
+/* Hybrid demo UI. This is not a real-SMS integration. */
+(() => {
+  'use strict';
+  const cloud=globalThis.BSMSHybridCloud, fiction=globalThis.BSMSHybridFiction;
+  if (!cloud || !fiction) return;
+  const $=s=>document.querySelector(s);
+  const storeKey='bettersms_fictional_hybrid_session_v1';
+  const store={
+    async get(){try { const s=sessionStorage.getItem(storeKey); return s ? JSON.parse(s) : null; } catch (_) { return null; }},
+    async set(value){sessionStorage.setItem(storeKey,JSON.stringify(value));},
+    async remove(){try {sessionStorage.removeItem(storeKey);} catch (_) {}}
+  };
+  const sessions=cloud.sessionManager(store);
+  let current=null, fixtureWindow=null, captureBase=null, signedIn=false, busy=false, pendingCapture=null;
+  const appOrigin=location.origin;
+  const primary='https://bettersms-ipad-demo.vercel.app';
+  const alias='https://bettersms-ipad-demo-ltf306s-projects.vercel.app';
+  const fixtureOrigin=appOrigin===primary ? alias : appOrigin===alias ? primary : appOrigin;
+  const canOpen=/^https?:\/\//.test(appOrigin) && /^https?:\/\//.test(fixtureOrigin);
+  const errorText={
+    NETWORK:'未能連接測試雲端，請檢查網絡；沒有把這次更新當成成功。',
+    LOGIN_FAILED:'未能登入，請檢查獨立測試帳號及密碼；不要使用 SMS 密碼。',
+    SESSION_EXPIRED:'測試帳號登入已過期，請重新登入。',
+    SESSION_CHANGED:'登入狀態已改變，請再試一次。',
+    RATE_LIMIT:'測試服務暫時限制請求，請稍後再試。',
+    BAD_STATE:'雲端回應不符合虛構測試格式，沒有套用。',
+    BAD_INPUT:'輸入不正確，請檢查後再試。',
+    CONFLICT:'另一部裝置剛更新了雲端。已避免覆蓋；請重新讀取，再操作一次。',
+    SERVER:'測試雲端暫時未能完成，請稍後再試。'
+  };
+  function message(node,text,kind=''){node.textContent=text;node.classList.toggle('error',kind==='error');node.classList.toggle('success',kind==='success');}
+  function explain(error){return errorText[error && error.code] || '測試未能完成，請稍後再試。';}
+  function setBusy(value){
+    busy=value;
+    for(const id of ['login-button','refresh-button','logout-button','open-fixture','reset-button']) {
+      const e=$('#'+id);
+      if(e)e.disabled=value || (id==='open-fixture' && (!canOpen || !signedIn || !current));
+    }
+    if(!value && pendingCapture){
+      const event=pendingCapture;pendingCapture=null;
+      Promise.resolve().then(()=>receiveCapture(event));
+    }
+  }
+  function make(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;}
+  function renderRecords(hasExtra){
+    const rows=fiction.rows(hasExtra); const target=$('#record-grid'); target.replaceChildren();
+    $('#homework-count').textContent=String(rows.filter(x=>x.kind==='homework').length);
+    $('#reminder-count').textContent=String(rows.filter(x=>x.kind==='reminder').length);
+    for(const row of rows){const card=make('article','record-card');const kind=make('span','record-type',row.kind==='homework'?'功課':'提醒');card.append(kind,make('span','record-subject',row.subject),make('p','',row.text),make('small','',row.detail));target.append(card);}
+  }
+  function renderState(state){
+    current=state;
+    const title=state.revision===0?'尚未上傳虛構例子':'已讀取雲端虛構例子';
+    $('#sync-label').textContent=state.revision===0?'等待首次同步':'已連接';
+    $('#sync-description').textContent=state.revision===0?'以下是本頁內置的示範；按書籤或電腦測試插件後才會寫入雲端。':title+'；資料只有示範用途。';
+    $('#last-revision').textContent=state.revision===0?'尚未建立':String(state.revision);
+    $('#last-source').textContent=({ipad_bookmark:'iPad 手動／書籤',desktop_manual:'電腦手動',desktop_auto:'電腦定時'})[state.source] || '—';
+    $('#last-time').textContent=state.syncedAt ? new Intl.DateTimeFormat('zh-HK',{dateStyle:'medium',timeStyle:'short'}).format(new Date(state.syncedAt)) : '—';
+    renderRecords(state.hasExtra);
+  }
+  async function fetchCurrent(){const s=await sessions.getValid();const result=await cloud.readState(s);renderState(result);return result;}
+  function setSigned(value){signedIn=value;$('#login-card').hidden=value;$('#signed-in').hidden=!value;}
+  async function expireIfNeeded(error){
+    if (error && error.code==='SESSION_EXPIRED') {await sessions.clear();setSigned(false);current=null;fixtureWindow=null;captureBase=null;message($('#login-status'),explain(error),'error');}
+  }
+
+  // Embedded in the Safari bookmark. The origin and path check happens BEFORE
+  // looking at the page. Only fixed demo IDs are read; no page text is sent.
+  function captureFictionalPage(allowedAppOrigin,allowedFixtureOrigin) {
+    try {
+      if(location.origin!==allowedFixtureOrigin || location.pathname!=='/hybrid-fixture.html'){
+        alert('此書籤只適用於 Hybrid 虛構測試頁，不會讀取真實 SMS。');return;
+      }
+      if(!window.opener || window.opener.closed){alert('找不到 Better.SMS 原分頁。請回到測試頁重新開啟虛構 SMS。');return;}
+      const fixture=document.querySelector('[data-bsms-fixture="hybrid-fictional-v1"]');
+      if(!fixture){alert('找不到固定虛構例子；沒有傳送。');return;}
+      const required=['demo-h1','demo-h2','demo-h3','demo-h4','demo-h5','demo-h6','demo-r1','demo-r2','demo-r3'];
+      const ids=Array.from(fixture.querySelectorAll('[data-demo-id]'),n=>n.getAttribute('data-demo-id'));
+      const seen=new Set(ids), extra=seen.has('demo-h-extra');
+      if((ids.length!==9 && ids.length!==10) || seen.size!==ids.length || !required.every(id=>seen.has(id)) || (ids.length===10 && !extra)){
+        alert('虛構例子不完整或格式不正確；沒有傳送。');return;
+      }
+      window.opener.postMessage({type:'BSMS_HYBRID_FICTIONAL_CAPTURE_V1',hasExtra:extra},allowedAppOrigin);
+      const status=document.querySelector('#fixture-status');
+      if(status)status.textContent='已嘗試傳送虛構例子；請切回 Better.SMS 確認是否成功寫入雲端。';
+      alert('已嘗試傳送虛構例子。請切回 Better.SMS 確認雲端是否更新。');
+    } catch (_) {alert('虛構測試未完成；沒有確認雲端更新。');}
+  }
+  function bookmark(){
+    if(!canOpen)return '';
+    return 'javascript:'+encodeURIComponent('('+captureFictionalPage.toString()+')('+JSON.stringify(appOrigin)+','+JSON.stringify(fixtureOrigin)+');void(0);');
+  }
+  $('#bookmark-code').value=bookmark();
+  if(!canOpen) message($('#capture-status'),'請在提供的線上測試網址開啟，預覽頁不支援書籤及網絡。','error');
+  $('#copy-button').addEventListener('click',async()=>{
+    const field=$('#bookmark-code');if(!field.value)return;
+    try{await navigator.clipboard.writeText(field.value);message($('#copy-status'),'已複製。請把 Safari 書籤網址整段替換。','success');}
+    catch(_){field.focus();field.select();message($('#copy-status'),'請長按已選取的文字並複製。');}
+  });
+  $('#login-form').addEventListener('submit',async e=>{
+    e.preventDefault();if(busy)return;setBusy(true);
+    const email=$('#test-email').value.trim(), password=$('#test-password').value;
+    $('#test-password').value='';
+    let saved=false;
+    try{
+      const session=await cloud.signIn(email,password);
+      try{await sessions.save(session);saved=true;}catch(_){try{await cloud.signOut(session);}catch(__){}throw new cloud.DemoError('SERVER');}
+      setSigned(true);await fetchCurrent();message($('#capture-status'),'已登入測試帳號。請開啟虛構頁並點書籤。','success');
+    }catch(err){
+      await expireIfNeeded(err);
+      if(saved && signedIn){$('#sync-description').textContent='暫時未能讀取雲端，請按「重新讀取雲端」。';message($('#capture-status'),explain(err),'error');}
+      else{setSigned(false);message($('#login-status'),explain(err),'error');}
+    } finally{setBusy(false);}
+  });
+  $('#open-fixture').addEventListener('click',()=>{
+    if(busy || !signedIn || !current || !canOpen)return;
+    captureBase={...current};
+    fixtureWindow=window.open(fixtureOrigin+'/hybrid-fixture.html','_blank');
+    if(!fixtureWindow || fixtureWindow.closed){fixtureWindow=null;captureBase=null;message($('#capture-status'),'未能開啟測試分頁。請檢查 Safari 的提示；不要繞過裝置限制。','error');}
+    else message($('#capture-status'),'請在新開的虛構頁點書籤，再回來確認雲端結果。');
+  });
+  async function receiveCapture(event){
+    if(!signedIn || !fixtureWindow || !captureBase || event.source!==fixtureWindow || event.origin!==fixtureOrigin)return;
+    const data=event.data;
+    if(!data || data.type!=='BSMS_HYBRID_FICTIONAL_CAPTURE_V1' || typeof data.hasExtra!=='boolean')return;
+    // A visibility-triggered refresh can overlap a bookmark message. Queue it
+    // instead of dropping a genuine capture while that refresh is in flight.
+    if(busy){pendingCapture={source:event.source,origin:event.origin,data:{type:data.type,hasExtra:data.hasExtra}};return;}
+    const base={...captureBase};setBusy(true);message($('#capture-status'),'已收到固定虛構例子，正在嘗試寫入雲端…');
+    try{
+      const s=await sessions.getValid(), hasExtra=cloud.mergeExtra(base.hasExtra,data.hasExtra);
+      const result=await cloud.commitState(s,base.revision,hasExtra,'ipad_bookmark');
+      renderState(result);captureBase={...result};
+      message($('#capture-status'),'已成功寫入雲端。你可再在虛構頁加入一項，然後重新點書籤。','success');
+    }catch(err){
+      if(err && err.code==='CONFLICT') {try {captureBase={...(await fetchCurrent())};}catch(_){captureBase=null;}}
+      await expireIfNeeded(err);message($('#capture-status'),explain(err),'error');
+    }finally{setBusy(false);}
+  }
+  window.addEventListener('message',event=>{void receiveCapture(event);});
+  $('#refresh-button').addEventListener('click',async()=>{
+    if(busy || !signedIn)return;setBusy(true);
+    try{await fetchCurrent();message($('#capture-status'),'已重新讀取雲端虛構例子。','success');}
+    catch(err){await expireIfNeeded(err);message($('#capture-status'),explain(err),'error');}
+    finally{setBusy(false);}
+  });
+  $('#reset-button').addEventListener('click',async()=>{
+    if(busy || !signedIn || !current)return;
+    if(!confirm('只重設此測試帳號的固定虛構例子至 6 項功課＋3 項提醒；不涉及真實 SMS。繼續嗎？'))return;
+    setBusy(true);
+    try{const s=await sessions.getValid();const result=await cloud.commitState(s,current.revision,false,'ipad_bookmark');renderState(result);captureBase=fixtureWindow?{...result}:null;message($('#capture-status'),'已重設雲端虛構例子。舊測試頁若仍有新增項目，可重新開啟測試頁。','success');}
+    catch(err){if(err && err.code==='CONFLICT'){try{await fetchCurrent();}catch(_){}}await expireIfNeeded(err);message($('#capture-status'),explain(err),'error');}
+    finally{setBusy(false);}
+  });
+  $('#logout-button').addEventListener('click',async()=>{
+    if(busy)return;setBusy(true);const old=await sessions.peek();await sessions.clear();setSigned(false);current=null;fixtureWindow=null;captureBase=null;
+    try{await cloud.signOut(old);message($('#login-status'),'已登出此裝置的測試帳號；其他裝置的登入不會被主動登出。','success');}
+    catch(_){message($('#login-status'),'已清除本頁登入；網絡未能確認伺服器端登出。','error');}
+    finally{setBusy(false);}
+  });
+  async function backgroundRead(){
+    if(!signedIn || busy || document.hidden)return;
+    setBusy(true);
+    try{await fetchCurrent();}catch(err){await expireIfNeeded(err);message($('#capture-status'),explain(err),'error');}
+    finally{setBusy(false);}
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void backgroundRead();});
+  setInterval(backgroundRead,120000);
+  (async()=>{
+    setBusy(true);
+    try{const session=await sessions.peek();if(session){await sessions.getValid();setSigned(true);await fetchCurrent();}}
+    catch(err){await expireIfNeeded(err);if(signedIn)message($('#capture-status'),explain(err),'error');else message($('#login-status'),explain(err),'error');}
+    finally{setBusy(false);}
+  })();
+})();
+
+</script>
+</body>
+</html>
