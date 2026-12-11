@@ -7,13 +7,13 @@ const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 
-test('1.9.1 retains the toolbar action popup and declares the 800 by 600 target', () => {
+test('1.10.0 retains the toolbar action popup and declares the 800 by 600 target', () => {
     assert.equal(manifest.action.default_popup, 'popup.html');
-    assert.equal(manifest.version, '1.9.1');
-    assert.equal(manifest.version_name, 'BetterSMS_1.9.1');
+    assert.equal(manifest.version, '1.10.0');
+    assert.equal(manifest.version_name, 'BetterSMS_1.10.0');
     assert.match(html, /html\s*\{\s*width:\s*800px;\s*height:\s*600px;/);
     assert.match(html, /constrained-screen/);
-    assert.match(html, /BetterSMS_1\.9\.1/);
+    assert.match(html, /BetterSMS_1\.10\.0/);
 });
 
 test('wide layout and stacked-mode sections keep homework and reminders distinct', () => {
@@ -55,31 +55,5 @@ test('header is sticky and student name selector is removed while four subjects 
     assert.ok(doc.querySelector('#analysis-date-accordion #analysis-custom-date'));
     assert.ok(doc.querySelector('#analysis-date-summary'));
     assert.equal(doc.querySelectorAll('input[name="theme"]').length, 2);
-    dom.window.close();
-});
-
-test('profile options use full subject names and G1–G6 while keeping stored values', () => {
-    const dom = new JSDOM(html);
-    const doc = dom.window.document;
-    const expectedNames = {
-        PHY: 'Physics', CHEM: 'Chemistry', HIST: 'History', CHIS: 'Chinese History',
-        JAP: 'Japanese', ECON: 'Economics', BAFS: 'Business, Accounting and Financial Studies',
-        BIO: 'Biology', TH: 'Tourism and Hospitality Studies', VA: 'Visual Arts',
-        GEOG: 'Geography', ICT: 'Information and Communication Technology'
-    };
-    for (const id of ['profile-x1', 'profile-x2', 'profile-x3']) {
-        for (const option of doc.querySelectorAll(`#${id} option:not([value="ALL"])`)) {
-            assert.equal(option.dataset.subjectName, expectedNames[option.value], `${id}: ${option.value}`);
-            assert.ok(option.textContent.startsWith(expectedNames[option.value] + ' '), `${id}: ${option.value}`);
-            assert.match(option.textContent, /\([A-Z]+\)$/); // Teacher code remains visible.
-        }
-    }
-    for (let i = 1; i <= 6; i++) {
-        const option = doc.querySelector(`#profile-math option[value="Gp${i}"]`);
-        assert.ok(option);
-        assert.match(option.textContent, new RegExp(`^G${i} \\(`));
-    }
-    assert.match(html, /\.profile-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s);
-    assert.match(html, /\.profile-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0, 1fr\)\)/s);
     dom.window.close();
 });

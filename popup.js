@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.9.1';
+    const VERSION = '1.10.0';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -59,6 +59,7 @@
     let commitQueue = Promise.resolve();
     let analysisTimer = null;
     const $ = id => document.getElementById(id);
+    let calendarUI = null;
 
     function normalizeState(input) {
         const value = { ...DEFAULT_STATE, ...(input || {}) };
@@ -74,7 +75,7 @@
         // is now the sole source of M1/M2; never carry the old override forward.
         delete value.modules;
         if (!['tabs', 'stacked'].includes(value.viewMode)) value.viewMode = 'tabs';
-        if (!['homework', 'reminders', 'analysis'].includes(value.activeTab)) value.activeTab = 'homework';
+        if (!['homework', 'reminders', 'analysis', 'calendar'].includes(value.activeTab)) value.activeTab = 'homework';
         if (value.viewMode === 'stacked' && value.activeTab === 'reminders') value.activeTab = 'homework';
         // Names are no longer offered or retained; existing Math/X choices remain intact.
         delete value.student;
@@ -207,7 +208,7 @@
         $('homework-section-count').textContent = `${hw.length} 項`;
         $('reminders-section-count').textContent = `${rem.length} 項`;
         const pendingCount = hw.filter(({ item }) => !completed[uniqueId(item, 'homework')]).length;
-        $('total-count').textContent = `${state.activeTab === 'analysis' ? pendingCount : state.viewMode === 'stacked' ? hw.length + rem.length : state.activeTab === 'homework' ? hw.length : rem.length} 項`;
+        $('total-count').textContent = state.activeTab === 'calendar' ? '月曆' : `${state.activeTab === 'analysis' ? pendingCount : state.viewMode === 'stacked' ? hw.length + rem.length : state.activeTab === 'homework' ? hw.length : rem.length} 項`;
         renderLayout();
         renderAnalysis();
     }
@@ -256,21 +257,22 @@
     function renderLayout() {
         const stacked = state.viewMode === 'stacked';
         const showAnalysis = state.activeTab === 'analysis';
+        const showCalendar = state.activeTab === 'calendar';
         $('homework-tab-label').textContent = stacked ? '功課＋提醒' : '功課';
         $('tab-homework').setAttribute('aria-controls', stacked ? 'lists-panel' : 'homework-section');
         $('tab-reminders').hidden = stacked;
         const listsPanel = $('lists-panel');
-        listsPanel.hidden = showAnalysis;
+        listsPanel.hidden = showAnalysis || showCalendar;
         listsPanel.setAttribute('role', stacked ? 'tabpanel' : 'presentation');
         if (stacked) listsPanel.setAttribute('aria-labelledby', 'tab-homework');
         else listsPanel.removeAttribute('aria-labelledby');
-        for (const name of ['homework', 'reminders', 'analysis']) {
+        for (const name of ['homework', 'reminders', 'analysis', 'calendar']) {
             const selected = name === state.activeTab;
             const tab = $(`tab-${name}`);
             tab.setAttribute('aria-selected', String(selected));
             tab.tabIndex = selected ? 0 : -1;
-            if (name === 'analysis') {
-                $('analysis-section').hidden = !selected;
+            if (name === 'analysis' || name === 'calendar') {
+                $(`${name}-section`).hidden = !selected;
                 continue;
             }
             const section = $(`${name}-section`);
@@ -289,22 +291,13 @@
     }
 
     function renderControls() {
-        $('profile-math').value = state.mathGroup;
-        const selections = state.mathGroup !== 'ALL' ? [`Mathematics ${state.mathGroup.replace(/^Gp/, 'G')}`] : [];
-        for (const key of ['x1', 'x2', 'x3']) {
-            const select = $(`profile-${key}`);
-            select.value = state[key];
-            if (state[key] !== 'ALL') {
-                selections.push(`${key.toUpperCase()} ${select.selectedOptions[0].dataset.subjectName}`);
-            }
-        }
+        const selections = [state.mathGroup !== 'ALL' ? `Math ${state.mathGroup}` : '',
+            ...['x1', 'x2', 'x3'].map(key => state[key] !== 'ALL' ? `${key.toUpperCase()} ${state[key] === 'TH' ? 'THS' : state[key]}` : '')].filter(Boolean);
         $('profile-summary-tag').textContent = selections.length ? selections.join(' · ') : '全部組別（未設定）';
-        // Native select labels may be clipped on narrow screens; expose the full
-        // selected label as a tooltip as well as in the wrapping summary above.
-        for (const key of ['math', 'x1', 'x2', 'x3']) {
-            const select = $(`profile-${key}`);
-            select.title = select.selectedOptions[0].textContent;
-        }
+        $('profile-math').value = state.mathGroup;
+        $('profile-x1').value = state.x1;
+        $('profile-x2').value = state.x2;
+        $('profile-x3').value = state.x3;
         document.querySelectorAll('.date-btn').forEach(button => {
             const active = button.dataset.dateFilter === state.dateFilter;
             button.classList.toggle('active', active);
@@ -412,6 +405,33 @@
         throw lastError || new Error('沒有已開啟的 SMS 學生分頁。');
     }
 
+    function askCalendarTab(tabId, kind, month) {
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (!settled) { settled = true; reject(new Error('SMS 分頁沒有回應。')); }
+            }, 17000);
+            chrome.tabs.sendMessage(tabId, { type: 'BETTER_SMS_FETCH_CALENDAR', kind, month }, response => {
+                if (settled) return;
+                settled = true; clearTimeout(timer);
+                const error = chrome.runtime.lastError;
+                if (error || !response) reject(new Error('找不到 SMS 分頁的月曆抓取程式。'));
+                else if (!response.ok) reject(new Error(response.error || 'SMS 分頁未能載入月曆。'));
+                else resolve(response.data);
+            });
+        });
+    }
+    async function fetchCalendarViaTab(kind, month) {
+        const tabs = await querySmsTabs();
+        tabs.sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)));
+        let lastError = null;
+        for (const tab of tabs) {
+            if (tab.id == null) continue;
+            try { return await askCalendarTab(tab.id, kind, month); } catch (error) { lastError = error; }
+        }
+        throw lastError || new Error('沒有已開啟的 SMS 學生分頁。');
+    }
+
     function commitLatest(number, values) {
         const pending = commitQueue.catch(() => {}).then(async () => {
             if (number !== requestNumber) return false;
@@ -491,6 +511,7 @@
 
     function chooseTab(name, focus = false) {
         state.activeTab = name; saveState(); renderRecords(); updateAnalysisTimer();
+        if (calendarUI) { if (name === 'calendar') calendarUI.open(); else calendarUI.close(); }
         if (focus) $(`tab-${name}`).focus();
     }
     function bindEvents() {
@@ -498,6 +519,7 @@
         Object.entries(profileFields).forEach(([id, key]) => $(id).addEventListener('change', event => {
             state[key] = event.target.value;
             saveState(); renderControls(); renderRecords();
+            if (calendarUI) calendarUI.profileChanged();
         }));
         document.querySelectorAll('.date-btn').forEach(button => button.addEventListener('click', () => {
             state.dateFilter = button.dataset.dateFilter; uiMessage = '';
@@ -523,12 +545,12 @@
                 $('dev-message').textContent = '診斷資料已複製（不含功課或提醒內容）。';
             } catch (_error) { $('dev-message').textContent = '複製失敗，請手動選取診斷資料。'; }
         });
-        for (const name of ['homework', 'reminders', 'analysis']) {
+        for (const name of ['homework', 'reminders', 'analysis', 'calendar']) {
             $(`tab-${name}`).addEventListener('click', () => chooseTab(name));
             $(`tab-${name}`).addEventListener('keydown', event => {
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                 event.preventDefault();
-                const names = state.viewMode === 'stacked' ? ['homework', 'analysis'] : ['homework', 'reminders', 'analysis'];
+                const names = state.viewMode === 'stacked' ? ['homework', 'analysis', 'calendar'] : ['homework', 'reminders', 'analysis', 'calendar'];
                 const index = names.indexOf(name);
                 const target = event.key === 'Home' ? names[0] : event.key === 'End' ? names[names.length - 1] :
                     names[(index + (event.key === 'ArrowRight' ? 1 : -1) + names.length) % names.length];
@@ -578,6 +600,10 @@
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
+        if (globalThis.BetterSMSCalendarUI) {
+            calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab });
+            calendarUI.bind();
+        }
         bindEvents();
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== 'local') return;
@@ -596,6 +622,7 @@
             if (values.savedState && (Object.prototype.hasOwnProperty.call(values.savedState, 'modules') ||
                 Object.prototype.hasOwnProperty.call(values.savedState, 'student'))) saveState();
             updateAnalysisTimer();
+            if (calendarUI && state.activeTab === 'calendar') calendarUI.open();
             expandForCurrentFilter();
             void syncRecords();
         } catch (error) {

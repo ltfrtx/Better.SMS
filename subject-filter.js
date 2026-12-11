@@ -37,7 +37,7 @@
         if (/\b(?:ECON|ECONOMICS)\b|經濟|经济/.test(s)) return 'ECON';
         if (/\b(?:BAFS|BUSINESS\s*,?\s*ACCOUNTING\s+AND\s+FINANCIAL\s+STUDIES)\b|企會財|企会财|企業、?會計與財務|企业、?会计与财务/.test(s)) return 'BAFS';
         if (/\b(?:BIO|BIOLOGY)\b|生物/.test(s)) return 'BIO';
-        if (/\b(?:TH|THS|TOURISM(?:\s+AND\s+HOSPITALITY(?:\s+STUDIES)?)?)\b|旅遊與款待|旅游与款待|旅遊|旅游|旅航/.test(s)) return 'TH';
+        if (/\b(?:TH|THS|TOURISM(?:\s+AND\s+HOSPITALITY(?:\s+STUDIES)?)?)\b|旅遊與款待|旅游与款待|旅遊|旅游|旅航|旅款/.test(s)) return 'TH';
         if (/\b(?:VA|VAD|VISUAL\s+ARTS?)\b|視覺藝術|视觉艺术|視藝|视艺/.test(s)) return 'VA';
         if (/\b(?:GEOG|GEOGRAPHY)\b|地理/.test(s)) return 'GEOG';
         if (/\b(?:ICT|INFORMATION\s+(?:AND|&)\s+COMMUNICATION(?:S)?\s+TECHNOLOGY)\b|資訊(?:及|與)?通訊科技|资讯(?:及|与)?通讯科技|資訊科技|资讯科技|電腦|电脑/.test(s)) return 'ICT';

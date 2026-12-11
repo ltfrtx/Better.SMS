@@ -4,11 +4,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 const { parseDocument } = require('../sms-document.js');
+const calendarParser = require('../calendar-parser.js');
+const calendarFixtures = require('./fixtures/calendar-synthetic.js');
 
 const root = path.join(__dirname, '..');
 const popupHTML = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const fixture = fs.readFileSync(path.join(__dirname, 'fixtures/sms-synthetic.html'), 'utf8');
-const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'popup.js'];
+const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'popup.js'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const sampleProfile = { x1: 'PHY', x2: 'CHEM', x3: 'ICT', mathGroup: 'Gp6', modules: 'NONE', dateFilter: 'ALL' };
 
@@ -41,6 +43,7 @@ function makePopup(options = {}) {
     const store = clone(options.store || {});
     const changeListeners = [];
     const requests = [];
+    const tabMessages = [];
     window.chrome = {
         runtime: { lastError: null },
         storage: {
@@ -57,6 +60,9 @@ function makePopup(options = {}) {
                         store[key] = clone(value);
                     }
                     queueMicrotask(() => {
+                        // A real popup is destroyed with its listeners; JSDOM
+                        // clears document on close but leaves this mock alive.
+                        if (!window.document) return;
                         changeListeners.forEach(listener => listener(changes, 'local'));
                         if (callback) callback();
                     });
@@ -67,12 +73,26 @@ function makePopup(options = {}) {
         tabs: {
             query(_query, callback) { queueMicrotask(() => callback(options.tab ? [{ id: 12, active: true }] : [])); },
             sendMessage(_id, message, callback) {
-                queueMicrotask(() => callback(options.tab ? { ok: true, data: snapshot(message.fromDate) } : null));
+                tabMessages.push(message);
+                queueMicrotask(() => {
+                    if (!options.tab) return callback(null);
+                    if (message.type === 'BETTER_SMS_FETCH_CALENDAR') {
+                        const html = message.kind === 'detention' ? calendarFixtures.detention(message.month) : calendarFixtures.quiz(message.month);
+                        const d = new JSDOM(html);
+                        const data = calendarParser.parseDocument(d.window.document, message.kind, message.month);
+                        d.window.close(); return callback({ ok:true, data });
+                    }
+                    callback({ ok:true, data:snapshot(message.fromDate) });
+                });
             }
         }
     };
     window.fetch = async (url, init) => {
         requests.push({ url: String(url), init });
+        if (options.fetchOverride) {
+            const override = await options.fetchOverride(String(url), init);
+            if (override) return override;
+        }
         if (options.networkFailure) throw new TypeError('Failed to fetch');
         if (options.deferFirst && requests.length === 1) {
             await new Promise((resolve, reject) => {
@@ -81,15 +101,20 @@ function makePopup(options = {}) {
                 }, { once: true });
             });
         }
-        const from = new URL(url).searchParams.get('date');
+        const parsed = new URL(url);
+        const from = parsed.searchParams.get('date');
+        const month = parsed.searchParams.get('month');
+        let body = fixtureFor(from, options.html || fixture);
+        if (parsed.pathname.endsWith('/detention-calendar.php')) body = calendarFixtures.detention(month);
+        if (parsed.pathname.endsWith('/exam-calendar.php')) body = calendarFixtures.quiz(month);
         return {
             ok: true, status: 200,
             url: options.redirectToLogin ? 'https://sms.twghlkss.edu.hk/login.php?portal=student' : String(url),
-            text: async () => fixtureFor(from, options.html || fixture)
+            text: async () => body
         };
     };
     for (const script of scripts) window.eval(fs.readFileSync(path.join(root, script), 'utf8'));
-    return { dom, window, doc: window.document, store, requests, errors, intervals };
+    return { dom, window, doc: window.document, store, requests, tabMessages, errors, intervals };
 }
 async function waitFor(condition, timeout = 3000) {
     const start = Date.now();
@@ -281,13 +306,14 @@ test('teacher-priority filtering applies independently to homework and reminders
     assert.match(app.doc.querySelector('#reminder-list').textContent, /wrong-label example/);
 });
 
-test('Beta donut uses only filtered incomplete homework and updates after completion', async t => {
+test('Donut uses only filtered incomplete homework and updates after completion', async t => {
     const app = makePopup({ store: { savedState: sampleProfile } });
     t.after(() => app.dom.window.close());
     const { doc } = app;
     await waitFor(() => doc.querySelector('#sync-status').classList.contains('synced'));
     assert.equal(doc.querySelector('#settings-panel').contains(doc.querySelector('#analysis-content')), false);
-    assert.match(doc.querySelector('#analysis-section .analysis-title').textContent, /測試版/);
+    assert.doesNotMatch(doc.querySelector('#analysis-section .analysis-title').textContent, /測試版|Beta|β/i);
+    assert.doesNotMatch(doc.querySelector('#tab-analysis').textContent, /測試版|Beta|β/i);
     assert.equal(doc.querySelector('#analysis-section').hidden, true);
     doc.querySelector('#tab-analysis').click();
     assert.equal(doc.querySelector('#analysis-section').hidden, false);
@@ -443,7 +469,7 @@ test('analysis totals and synchronised date controls distinguish tomorrow, schoo
     assert.equal(doc.querySelector('#date-filter-summary').textContent, '指定：2026-10-29');
 });
 
-test('three tabs and stacked mode support keyboard navigation and persist the analysis view', async t => {
+test('four tabs and stacked mode support keyboard navigation and persist the analysis view', async t => {
     const app = makePopup({ store: { savedState: sampleProfile } });
     t.after(() => app.dom.window.close());
     const { doc, window, store } = app;
@@ -455,7 +481,9 @@ test('three tabs and stacked mode support keyboard navigation and persist the an
     assert.equal(doc.activeElement.id, 'tab-analysis');
     assert.equal(doc.querySelector('#analysis-section').hidden, false);
     key('#tab-analysis', 'Home'); assert.equal(doc.activeElement.id, 'tab-homework');
-    key('#tab-homework', 'End'); assert.equal(doc.activeElement.id, 'tab-analysis');
+    key('#tab-homework', 'End'); assert.equal(doc.activeElement.id, 'tab-calendar');
+    assert.equal(doc.querySelector('#calendar-section').hidden, false);
+    key('#tab-calendar', 'ArrowLeft'); assert.equal(doc.activeElement.id, 'tab-analysis');
     doc.querySelector('#settings-button').click();
     const stacked = doc.querySelector('input[name="view-mode"][value="stacked"]');
     stacked.checked = true; stacked.dispatchEvent(new window.Event('change', { bubbles: true }));
@@ -464,11 +492,14 @@ test('three tabs and stacked mode support keyboard navigation and persist the an
     assert.equal(doc.querySelector('#lists-panel').hidden, true);
     doc.querySelector('#settings-close').click();
     key('#tab-analysis', 'ArrowRight');
+    assert.equal(doc.activeElement.id, 'tab-calendar');
+    key('#tab-calendar', 'ArrowRight');
     assert.equal(doc.activeElement.id, 'tab-homework');
     assert.equal(doc.querySelector('#lists-panel').hidden, false);
     assert.equal(doc.querySelector('#homework-section').hidden, false);
     assert.equal(doc.querySelector('#reminders-section').hidden, false);
-    key('#tab-homework', 'ArrowLeft'); assert.equal(doc.activeElement.id, 'tab-analysis');
+    key('#tab-homework', 'ArrowLeft'); assert.equal(doc.activeElement.id, 'tab-calendar');
+    key('#tab-calendar', 'ArrowLeft'); assert.equal(doc.activeElement.id, 'tab-analysis');
     await waitFor(() => store.savedState.viewMode === 'stacked' && store.savedState.activeTab === 'analysis');
     const reloaded = makePopup({ store });
     t.after(() => reloaded.dom.window.close());
@@ -536,7 +567,7 @@ test('migrates old student field without losing Math/X choices or completion tic
     assert.equal(doc.querySelector('#profile-x1').value, 'PHY');
     assert.equal(doc.querySelector('#profile-x2').value, 'CHEM');
     assert.equal(doc.querySelector('#profile-x3').value, 'ICT');
-    assert.match(doc.querySelector('#profile-summary-tag').textContent, /Mathematics G6.*X1 Physics.*X2 Chemistry.*X3 Information and Communication Technology/);
+    assert.match(doc.querySelector('#profile-summary-tag').textContent, /Math Gp6.*X1 PHY.*X2 CHEM.*X3 ICT/);
     assert.equal(store.completedHomeworkMap[key], true);
     const card = [...doc.querySelectorAll('#hw-list .hw-card')].find(node => node.textContent.includes('測試：中文作業'));
     assert.ok(card && card.querySelector('.hw-checkbox').checked);
@@ -598,27 +629,118 @@ test('theme defaults to light, survives rapid preference changes and reload, and
     assert.equal(fallback.doc.documentElement.dataset.theme, 'light');
 });
 
-test('profile summary uses full names while saved subject and group codes survive reload', async t => {
-    const app = makePopup({ store: { savedState: { ...sampleProfile, mathGroup: 'Gp5', x1: 'PHY', x2: 'BAFS', x3: 'ICT' } } });
+test('calendar lazy loads, switches month, filters quiz and keeps THS stored as TH', async t => {
+    const app = makePopup({ now: new Date(2026, 11, 10, 12), store: { savedState: sampleProfile } });
     t.after(() => app.dom.window.close());
-    await waitFor(() => app.doc.querySelector('#sync-status').classList.contains('synced'));
-    const summary = app.doc.querySelector('#profile-summary-tag');
-    assert.equal(summary.textContent, 'Mathematics G5 · X1 Physics · X2 Business, Accounting and Financial Studies · X3 Information and Communication Technology');
-    assert.equal(app.doc.querySelector('#profile-x2').title, 'Business, Accounting and Financial Studies 企會財 (TPY)');
-    assert.equal(app.doc.querySelector('#profile-math').title, 'G5 (TKP) · 不修讀 M1/M2');
-    change(app.window, app.doc.querySelector('#profile-x1'), 'CHEM');
-    change(app.window, app.doc.querySelector('#profile-math'), 'Gp1');
-    await waitFor(() => app.store.savedState.x1 === 'CHEM' && app.store.savedState.mathGroup === 'Gp1');
-    assert.match(summary.textContent, /^Mathematics G1 · X1 Chemistry/);
-    assert.equal(app.store.savedState.x2, 'BAFS');
-    assert.equal(app.store.savedState.x3, 'ICT');
+    const { window, doc, store, requests } = app;
+    await waitFor(() => doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(requests.filter(r => new URL(r.url).searchParams.has('month')).length, 0, 'calendar must load only when opened');
+    doc.querySelector('#tab-calendar').click();
+    await waitFor(() => doc.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    assert.equal(doc.querySelector('#calendar-section').hidden, false);
+    assert.equal(doc.querySelector('#lists-panel').hidden, true);
+    assert.equal(doc.querySelector('#analysis-section').hidden, true);
+    assert.equal(doc.querySelector('#calendar-month').value, '2026-12');
+    assert.equal(doc.querySelectorAll('.calendar-grid [role=cell]').length, 35);
+    assert.match(doc.querySelector('.calendar-det-warning').textContent, /未經真實樣本驗證/);
+    assert.equal(new URL(doc.querySelector('.calendar-original-link').href).searchParams.get('month'), '2026-12');
+    doc.querySelector('#calendar-previous').click();
+    await waitFor(() => doc.querySelector('#calendar-month').value === '2026-11' && doc.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    assert.equal(new URL(doc.querySelector('.calendar-original-link').href).searchParams.get('month'), '2026-11');
+    doc.querySelector('#calendar-next').click();
+    await waitFor(() => doc.querySelector('#calendar-month').value === '2026-12' && doc.querySelector('#calendar-status').textContent.includes('本次開啟'));
+    doc.querySelector('#calendar-quiz').click();
+    await waitFor(() => doc.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    assert.equal(doc.querySelector('#calendar-quiz').getAttribute('aria-pressed'), 'true');
+    const agenda = () => doc.querySelector('.calendar-agenda').textContent;
+    assert.match(agenda(), /Fictional Chinese quiz/);
+    assert.match(agenda(), /Fictional X1 Physics/);
+    assert.match(agenda(), /Fictional ICT/);
+    assert.doesNotMatch(agenda(), /Fictional X3 Physics/);
+    assert.doesNotMatch(agenda(), /Fictional Tourism/);
+    assert.doesNotMatch(agenda(), /M2 fictional module/);
+    assert.match(agenda(), /新增者未必是授課老師/);
+    change(window, doc.querySelector('#profile-x2'), 'TH');
+    assert.match(agenda(), /Fictional Tourism/);
+    await waitFor(() => store.savedState.x2 === 'TH');
+    assert.equal(doc.querySelector('#profile-x2').selectedOptions[0].textContent, 'THS');
+    assert.match(doc.querySelector('#profile-summary-tag').textContent, /X2 THS/);
+    change(window, doc.querySelector('#profile-math'), 'Gp2');
+    assert.match(agenda(), /M2 fictional module/);
+    assert.doesNotMatch(agenda(), /Gp1 fictional group/);
+    change(window, doc.querySelector('#profile-math'), 'Gp1');
+    assert.match(agenda(), /Gp1 fictional group/);
+    assert.doesNotMatch(agenda(), /M2 fictional module/);
+    // Month navigation does not alter homework date filters or cached records.
+    assert.equal(store.savedState.dateFilter, 'ALL');
+    assert.equal(store.homeworkList.length, 6);
+    assert.equal(store.reminderList.length, 4);
+    assert.equal(Object.keys(store).some(k => /calendar/i.test(k)), false);
+    doc.querySelector('#tab-homework').click();
+    assert.equal(doc.querySelector('#calendar-section').hidden, true);
+    assert.equal(doc.querySelector('#lists-panel').hidden, false);
+});
 
-    const reloaded = makePopup({ store: app.store });
-    t.after(() => reloaded.dom.window.close());
-    await waitFor(() => reloaded.doc.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(reloaded.doc.querySelector('#profile-math').value, 'Gp1');
-    assert.equal(reloaded.doc.querySelector('#profile-x1').value, 'CHEM');
-    assert.equal(reloaded.doc.querySelector('#profile-x2').value, 'BAFS');
-    assert.equal(reloaded.doc.querySelector('#profile-x3').value, 'ICT');
-    assert.match(reloaded.doc.querySelector('#profile-summary-tag').textContent, /Mathematics G1 · X1 Chemistry.*Business, Accounting and Financial Studies/);
+test('calendar same-origin fallback works without overwriting homework data', async t => {
+    const app = makePopup({ now:new Date(2026,11,10,12), networkFailure:true, tab:true, store:{savedState:sampleProfile} });
+    t.after(() => app.dom.window.close());
+    const { doc, store, tabMessages } = app;
+    await waitFor(() => doc.querySelector('#sync-status').classList.contains('synced'));
+    const before = JSON.stringify([store.homeworkList, store.reminderList]);
+    doc.querySelector('#tab-calendar').click();
+    await waitFor(() => doc.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    assert.ok(tabMessages.some(m => m.type === 'BETTER_SMS_FETCH_CALENDAR' && m.kind === 'detention' && m.month === '2026-12'));
+    doc.querySelector('#calendar-quiz').click();
+    await waitFor(() => doc.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    assert.ok(tabMessages.some(m => m.type === 'BETTER_SMS_FETCH_CALENDAR' && m.kind === 'quiz' && m.month === '2026-12'));
+    assert.equal(JSON.stringify([store.homeworkList, store.reminderList]), before);
+});
+
+test('a failed calendar refresh shows the prior in-memory result and does not invent empty records', async t => {
+    let failCalendar = false;
+    const app = makePopup({ now:new Date(2026,11,10,12), store:{savedState:sampleProfile}, fetchOverride:async (url) => {
+        const p = new URL(url);
+        if (p.searchParams.has('month') && failCalendar) return {ok:false,status:503,url,text:async()=>''};
+    } });
+    t.after(() => app.dom.window.close());
+    const { doc, store } = app;
+    await waitFor(() => doc.querySelector('#sync-status').classList.contains('synced'));
+    doc.querySelector('#tab-calendar').click();
+    await waitFor(() => doc.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    const homeworkBefore = JSON.stringify(store.homeworkList);
+    failCalendar = true;
+    doc.querySelector('#calendar-refresh').click();
+    await waitFor(() => doc.querySelector('#calendar-status').classList.contains('is-error'));
+    assert.match(doc.querySelector('#calendar-status').textContent, /保留本次上一次資料/);
+    assert.ok(doc.querySelector('.calendar-grid'));
+    assert.equal(JSON.stringify(store.homeworkList), homeworkBefore);
+    doc.querySelector('#calendar-quiz').click();
+    await waitFor(() => doc.querySelector('#calendar-status').classList.contains('is-error'));
+    assert.match(doc.querySelector('#calendar-status').textContent, /未能載入月曆/);
+    assert.equal(doc.querySelector('.calendar-agenda'), null);
+});
+
+test('a late calendar response cannot replace the latest month or tab', async t => {
+    let finishNovember;
+    const app = makePopup({ now:new Date(2026,11,10,12), store:{savedState:sampleProfile}, fetchOverride:async (url) => {
+        const p = new URL(url);
+        if (p.pathname.endsWith('/detention-calendar.php') && p.searchParams.get('month') === '2026-11') {
+            await new Promise(resolve => { finishNovember = resolve; });
+            return {ok:true,status:200,url,text:async()=>calendarFixtures.detention('2026-11')};
+        }
+    } });
+    t.after(() => app.dom.window.close());
+    const { doc } = app;
+    await waitFor(() => doc.querySelector('#sync-status').classList.contains('synced'));
+    doc.querySelector('#tab-calendar').click();
+    await waitFor(() => doc.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    doc.querySelector('#calendar-previous').click();
+    await waitFor(() => typeof finishNovember === 'function');
+    doc.querySelector('#calendar-next').click();
+    await waitFor(() => doc.querySelector('#calendar-status').textContent.includes('本次開啟'));
+    finishNovember();
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.equal(doc.querySelector('#calendar-month').value, '2026-12');
+    assert.match(doc.querySelector('.calendar-grid').getAttribute('aria-label'), /2026-12/);
+    assert.equal(new URL(doc.querySelector('.calendar-original-link').href).searchParams.get('month'), '2026-12');
 });
