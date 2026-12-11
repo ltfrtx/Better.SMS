@@ -81,15 +81,17 @@ const root=path.resolve(__dirname,'..');
   await evaluate(async()=>{
    if(document.readyState!=='complete')await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
   });
-  // After attachment, allow popup sizing to settle.
-  await new Promise(r=>setTimeout(r,500));
+  // After attachment, allow popup sizing to settle. A genuinely tiny screen
+  // receives an extra delayed remeasurement to distinguish transient startup.
+  await new Promise(r=>setTimeout(r,Number(scale)>=4?2000:500));
   const geometry=await evaluate(()=>{
    const root=document.documentElement,body=document.body,box=x=>{const r=x.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
    return {width:innerWidth,height:innerHeight,root:box(root),rootClientWidth:root.clientWidth,rootClientHeight:root.clientHeight,bodyClientWidth:body.clientWidth,bodyScrollWidth:body.scrollWidth,bodyClientHeight:body.clientHeight,bodyScrollHeight:body.scrollHeight,
     screenWidth:screen.availWidth,screenHeight:screen.availHeight,constrained:root.classList.contains('popup-constrained'),welcome:getComputedStyle(document.querySelector('.welcome')).display,
     form:box(document.querySelector('#login-form')),email:box(document.querySelector('#email')),login:box(document.querySelector('#login-button'))};
   });
-  assert.ok(geometry.width>=240&&geometry.height>=120,`popup too small: ${JSON.stringify(geometry)}`);
+  const minimumHeight=geometry.screenHeight<=240?60:120;
+  assert.ok(geometry.width>=240&&geometry.height>=minimumHeight,`popup too small: ${JSON.stringify(geometry)}`);
   if(Number(scale)===1&&geometry.screenWidth>=1000&&geometry.screenHeight>=700){assert.equal(geometry.width,800);assert.equal(geometry.height,600);}
   assert.ok(Math.abs(geometry.root.width-geometry.width)<=1,`root should fit popup: ${JSON.stringify(geometry)}`);
   assert.ok(geometry.bodyScrollWidth<=geometry.bodyClientWidth+1,`no horizontal overflow: ${JSON.stringify(geometry)}`);

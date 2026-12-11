@@ -39,18 +39,36 @@
   if(!v&&pendingEvent){const e=pendingEvent;pendingEvent=null;queueMicrotask(()=>void receiveCapture(e));}
  }
  function signedUI(value){signed=value;$('login-card').hidden=value;$('signed-in').hidden=!value;}
- function removePrivateUI(){for(const id of ['homework-list','reminders-list','analysis-content','calendar-content','preview-items'])$(id).replaceChildren();$('capture-preview').hidden=true;$('global-status').textContent='';$('capture-status').textContent='';$('desktop-status').textContent='';$('mapping-status').textContent='';$('profile-status').textContent='';$('password').value='';profileDirty=false;draftMap=null;preview=null;captureRequest=null;pendingEvent=null;}
+ function removePrivateUI(){for(const id of ['homework-list','reminders-list','analysis-content','calendar-content','preview-items'])$(id).replaceChildren();$('capture-preview').hidden=true;for(const id of ['global-status','capture-status','desktop-status','mapping-status','profile-status','profile-choice-status','profile-map-summary','subject-filter-summary'])$(id).textContent='';$('password').value='';$('show-all-subjects').checked=false;profileDirty=false;draftMap=null;preview=null;captureRequest=null;pendingEvent=null;}
  async function handleError(e,node='global-status'){
   if(e&&e.code==='SESSION_EXPIRED'){await api.clearLocal();signedUI(false);current=null;removePrivateUI();note('login-status',explain(e),'error');}
   else note(node,explain(e),'error');
  }
  function formatTime(value){if(!value)return '—';try{return new Date(value).toLocaleString('zh-HK',{dateStyle:'medium',timeStyle:'short'});}catch(_){return value;}}
- function choose(n,value){const option=Array.from(n.options).some(x=>x.value===value);n.value=option?value:'ALL';}
+ function choose(n,value){
+  // Keep previous settings that the older, unrestricted dropdown allowed.
+  // Never silently turn a saved selection into ALL during an unrelated save.
+  n.querySelectorAll('option[data-legacy-choice]').forEach(x=>x.remove());
+  if(!Array.from(n.options).some(x=>x.value===value)&&n.id.startsWith('profile-x')&&value!=='ALL'){
+   const legacy=new Option((S.LABELS[value]||value)+'（舊設定，請核對此 X 組）',value);legacy.dataset.legacyChoice='true';n.add(legacy);
+  }
+  n.value=Array.from(n.options).some(x=>x.value===value)?value:'ALL';
+ }
+ function mapSummary(map,pending=false){
+  const count=Object.keys(map.math).length+Object.values(map.electives).reduce((n,m)=>n+Object.keys(m).length,0);
+  const complete=S.mathGroups.every(g=>!!map.math[g])&&Object.entries(S.BLOCK_SUBJECTS).every(([b,codes])=>codes.every(c=>!!map.electives[b][c]));
+  let message=!count?'尚未匯入老師對照：數學分組及同科跨 X 組仍可能無法辨認。':complete?'已設定老師對照，可按老師及選科表辨認組別。':'已有部分老師對照；缺少的分組仍可能無法辨認。';
+  if(pending)message+=' 對照剛在本機讀取，按「儲存設定」後才會同步。';
+  $('profile-map-summary').textContent=message;
+  return count;
+ }
  function populateProfile(){
   if(!current||profileDirty)return;
   const p=current.state.profile;choose($('profile-math'),p.mathGroup);for(const k of ['x1','x2','x3'])choose($('profile-'+k),p[k]);
+  const invalid=['x1','x2','x3'].filter(b=>p[b]!=='ALL'&&!S.BLOCK_SUBJECTS[b].includes(p[b]));
+  $('profile-choice-status').textContent=invalid.length?invalid.map(b=>b.toUpperCase()).join('／')+' 有舊設定不在現有選科表，已保留，請自行核對。':'';
   draftMap=M.clone(p.teacherMap);profileRevision=current.revision;
-  const count=Object.keys(draftMap.math).length+Object.values(draftMap.electives).reduce((n,m)=>n+Object.keys(m).length,0);
+  const count=mapSummary(draftMap);
   note('mapping-status',count?'雲端已有 '+count+' 項老師代號對照。':'未設定私人老師代號對照。');
  }
  function setCurrent(value){
@@ -65,15 +83,15 @@
    note(node,explain(e),'error');
   }else await handleError(e,node);
  }
- function visibleRecords(list){
+ function classifiedRecords(list){
   const filter=$('date-filter').value,date=$('custom-date').value,p=current.state.profile;
-  return list.filter(item=>D.matchesDateFilter(item,filter,new Date(),date)).map(item=>({item,decision:S.evaluate(item,p)})).filter(x=>x.decision.visible).sort((a,b)=>a.item.dateISO.localeCompare(b.item.dateISO));
+  return list.filter(item=>D.matchesDateFilter(item,filter,new Date(),date)).map(item=>({item,decision:S.evaluate(item,p)})).sort((a,b)=>a.item.dateISO.localeCompare(b.item.dateISO));
  }
  function card(record,kind){
   const {item,decision}=record,done=current.state.completed[item.id]===true;
   const box=el('article','record-card'+(done?' is-done':'')),top=el('div','record-top'),label=el('label'),check=el('input');check.type='checkbox';check.checked=done;check.disabled=busy;check.setAttribute('aria-label','標記'+(kind==='homework'?'功課':'提醒')+'完成：'+item.subject+' '+item.date);
   label.append(check,el('strong','',item.subject));top.append(label,el('span','record-date',item.date));box.append(top,el('p','record-content',item.content||'（沒有內容）'));
-  if(decision.warning)box.append(el('p','verify-note','⚠ '+decision.warning));
+  if(!decision.visible||decision.warning){const warning=[!decision.visible?'按選科原本隱藏（核對模式）':'',decision.warning].filter(Boolean).join('；');box.append(el('p','verify-note','⚠ '+warning));}
   const meta=el('div','record-meta');meta.append(el('span','','⏱ '+(item.time||'未指定時間')),el('span','','老師：'+(item.teacher||'無')));box.append(meta);
   check.addEventListener('change',async()=>{
    if(busy||!current)return;const expected=current.revision;let next;
@@ -95,11 +113,14 @@
   $('coverage-note').hidden=!text;$('coverage-note').textContent=text;
  }
  function renderRecords(){
-  const hw=visibleRecords(current.state.homework.items),rem=visibleRecords(current.state.reminders.items);
+  const allHw=classifiedRecords(current.state.homework.items),allRem=classifiedRecords(current.state.reminders.items),review=$('show-all-subjects').checked;
+  const hidden=[...allHw,...allRem].filter(x=>!x.decision.visible).length;
+  const hw=allHw.filter(x=>review||x.decision.visible),rem=allRem.filter(x=>review||x.decision.visible);
+  $('subject-filter-summary').textContent=review?'核對模式：顯示所有科目，功課及提醒原本合共隱藏 '+hidden+' 項。':'按選科合共隱藏 '+hidden+' 項功課及提醒；可勾選「顯示全部」核對。';
   $('homework-count').textContent=String(hw.length);$('reminder-count').textContent=String(rem.length);
   list('homework-list',hw,'homework');list('reminders-list',rem,'reminders');coverage();
-  const pending=hw.filter(x=>current.state.completed[x.item.id]!==true).map(x=>({...x.item,analysisWarning:x.decision.warning}));
-  A.render($('analysis-content'),pending,{filterLabel:$('date-filter').selectedOptions[0].textContent,dataAvailable:!!current.state.homework.capturedAt,syncMessage:''});
+  const pending=hw.filter(x=>current.state.completed[x.item.id]!==true).map(x=>({...x.item,analysisWarning:!x.decision.visible?'按選科原本隱藏（核對模式）':x.decision.warning}));
+  A.render($('analysis-content'),pending,{filterLabel:$('date-filter').selectedOptions[0].textContent+(review?' · 全部科目核對模式':''),dataAvailable:!!current.state.homework.capturedAt,syncMessage:''});
  }
  function moveMonth(month,step){const [y,m]=month.split('-').map(Number),d=new Date(Date.UTC(y,m-1+step,1));const out=d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0');return M.validMonth(out)?out:month;}
  function renderCalendar(){
@@ -142,7 +163,7 @@
  function markProfileDirty(){if(!profileDirty){profileDirty=true;profileRevision=current?current.revision:0;}note('profile-status','設定尚未儲存。');}
  function options(){
   const math=$('profile-math');math.append(new Option('全部組別（未設定）','ALL'));for(let n=1;n<=6;n++)math.append(new Option('Group '+n,'Gp'+n));
-  for(const b of ['x1','x2','x3']){const node=$('profile-'+b);node.append(new Option('全部科目（未設定）','ALL'));for(const code of S.CODES)node.append(new Option(S.LABELS[code],code));}
+  for(const b of ['x1','x2','x3']){const node=$('profile-'+b);node.append(new Option('全部科目（未設定）','ALL'));for(const code of S.BLOCK_SUBJECTS[b])node.append(new Option(S.LABELS[code],code));}
  }
  options();$('from-date').value=today();calMonth=today().slice(0,7);$('sync-month').value=calMonth;$('calendar-month').value=calMonth;
  $('desktop-sync-description').hidden=!desktop;$('desktop-sync-controls').hidden=!desktop;$('web-sync-description').hidden=desktop;$('web-sync-controls').hidden=desktop;
@@ -171,7 +192,7 @@
   try{
    if(file.size>200000)throw Error('檔案太大；沒有上傳。');
    const source=await file.text(),map=S.importLegacyMap(source);draftMap=map;markProfileDirty();
-   const count=Object.keys(map.math).length+Object.values(map.electives).reduce((n,x)=>n+Object.keys(x).length,0);
+   const count=mapSummary(map,true);
    note('mapping-status','已在本機讀取 '+count+' 項對照。按「儲存設定」才會同步代號；原檔不會上傳。','success');
   }catch(x){note('mapping-status',String(x&&x.message||'未能讀取對照表；沒有上傳。'),'error');}finally{e.target.value='';}
  });
@@ -185,6 +206,7 @@
  document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{active=b.dataset.tab;render();}));
  $('date-filter').addEventListener('change',()=>{$('custom-date-label').hidden=$('date-filter').value!=='CUSTOM';if(current)renderRecords();});
  $('custom-date').addEventListener('change',()=>{if(current)renderRecords();});
+ $('show-all-subjects').addEventListener('change',()=>{if(current)renderRecords();});
  for(const kind of ['quiz','detention'])$('calendar-'+kind).addEventListener('click',()=>{calKind=kind;if(current)renderCalendar();});
  function setMonth(value){if(!M.validMonth(value)){note('global-status','請選擇有效月份。','error');return;}calMonth=value;$('calendar-month').value=value;$('sync-month').value=value;if(current)renderCalendar();}
  $('month-prev').addEventListener('click',()=>setMonth(moveMonth(calMonth,-1)));$('month-next').addEventListener('click',()=>setMonth(moveMonth(calMonth,1)));

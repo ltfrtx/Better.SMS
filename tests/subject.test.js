@@ -13,8 +13,8 @@ test('math groups and modules use explicit markers and local map',()=>{
  assert.equal(S.evaluate({subject:'Mathematics',content:'M2 exercise',teacher:''},profile).visible,false);
  const uncertain=S.evaluate({subject:'Mathematics',content:'exercise',teacher:''},profile);assert.equal(uncertain.visible,true);assert.match(uncertain.warning,/核對/);
 });
-test('elective teacher mapping takes priority and reports conflicts',()=>{
- const result=S.evaluate({subject:'Physics',content:'X1 demo',teacher:'JKL'},profile);assert.equal(result.visible,false);
+test('conflicting elective markers and teachers remain visible with warnings',()=>{
+ const result=S.evaluate({subject:'Physics',content:'X1 demo',teacher:'JKL'},profile);assert.equal(result.visible,true);assert.match(result.warning,/不一致/);
  const shown=S.evaluate({subject:'Physics',content:'X3 demo',teacher:'ABC'},profile);assert.equal(shown.visible,true);assert.match(shown.warning,/不一致/);
  const mismatch=S.evaluate({subject:'Biology',content:'',teacher:'ABC'},profile);assert.equal(mismatch.visible,true);assert.match(mismatch.warning,/不一致/);
 });
@@ -34,3 +34,81 @@ test('legacy import extracts only structured fictional map without executing sou
  assert.throws(()=>S.importLegacyMap('not the expected file'),/找不到/);
  assert.throws(()=>S.importLegacyMap(text.replace("Gp6:'FFF'",'')),/不完整/);
 });
+
+test('subject-only selection table filters every X choice without teacher codes',()=>{
+ assert.deepEqual(S.BLOCK_SUBJECTS,{
+  x1:['PHY','CHEM','HIST','CHIS','JAP','ECON'],
+  x2:['BAFS','BIO','CHEM','CHIS','TH','VA'],
+  x3:['BIO','ECON','GEOG','HIST','ICT','PHY']
+ });
+ const empty={math:{},electives:{x1:{},x2:{},x3:{}}};let cases=0;
+ for(const x1 of ['ALL',...S.BLOCK_SUBJECTS.x1])for(const x2 of ['ALL',...S.BLOCK_SUBJECTS.x2])for(const x3 of ['ALL',...S.BLOCK_SUBJECTS.x3]){
+  const p={mathGroup:'ALL',x1,x2,x3,teacherMap:empty};
+  for(const code of S.CODES){
+   const blocks=Object.keys(S.BLOCK_SUBJECTS).filter(b=>S.BLOCK_SUBJECTS[b].includes(code));
+   const possible=blocks.map(b=>p[b]==='ALL'||p[b]===code);
+   const got=S.evaluate({subject:S.LABELS[code],teacher:'',content:'Fictional exercise'},p);
+   assert.equal(got.visible,possible.some(Boolean),`selection-case ${++cases}`);
+   const ambiguous=possible.some(Boolean)&&possible.some(x=>!x);
+   if(ambiguous)assert.match(got.warning,/跨多個 X 組/);
+   else assert.equal(got.warning,'');
+  }
+ }
+ assert.equal(cases,4116);
+});
+
+test('unselected subjects are filtered, unique X subjects need no teacher, and ambiguous ones stay visible',()=>{
+ const p={mathGroup:'ALL',x1:'CHEM',x2:'BIO',x3:'ECON',teacherMap:{math:{},electives:{x1:{},x2:{},x3:{}}}};
+ assert.deepEqual(S.evaluate({subject:'Chinese History',teacher:'',content:'Fictional'},p),{visible:false,warning:''});
+ const unique=S.evaluate({subject:'BAFS',teacher:'',content:'Fictional'},p);assert.equal(unique.visible,false);assert.equal(unique.warning,'');
+ const chosen=S.evaluate({subject:'Biology',teacher:'',content:'Fictional'},p);assert.equal(chosen.visible,true);assert.match(chosen.warning,/跨多個 X 組/);
+ const both={...p,x2:'BIO',x3:'BIO'};assert.deepEqual(S.evaluate({subject:'Biology',teacher:'',content:'Fictional'},both),{visible:true,warning:''});
+ const unconfigured={...p,x2:'ALL'};assert.equal(S.evaluate({subject:'Chinese History',teacher:'',content:'Fictional'},unconfigured).visible,true);
+});
+
+test('explicit X markers classify supported subjects and conflicts fail safe',()=>{
+ const p={mathGroup:'ALL',x1:'PHY',x2:'BIO',x3:'ICT',teacherMap:{math:{},electives:{x1:{},x2:{},x3:{}}}};
+ assert.deepEqual(S.evaluate({subject:'Physics',teacher:'',content:'X1 fictional task'},p),{visible:true,warning:''});
+ assert.deepEqual(S.evaluate({subject:'Physics',teacher:'',content:'X3 fictional task'},p),{visible:false,warning:''});
+ const impossible=S.evaluate({subject:'ICT',teacher:'',content:'X1 fictional task'},p);assert.equal(impossible.visible,true);assert.match(impossible.warning,/選科表不一致/);
+ const q=S.quizDecision({subject:'ICT',title:'Fictional',notes:'',category:'Quiz X1',author:''},p);assert.equal(q.visible,true);assert.match(q.warning,/選科表不一致/);
+});
+
+test('old out-of-block saved selections remain unresolved rather than hiding work',()=>{
+ const p={mathGroup:'ALL',x1:'ICT',x2:'BIO',x3:'ECON',teacherMap:{math:{},electives:{x1:{},x2:{},x3:{}}}};
+ assert.equal(S.evaluate({subject:'Japanese',teacher:'',content:'Fictional'},p).visible,true);
+ assert.equal(S.quizDecision({subject:'Japanese',title:'Fictional',notes:'',category:'Quiz X1',author:''},p).visible,true);
+});
+
+test('private fictional teacher map disambiguates the same subject in different blocks',()=>{
+ const p={mathGroup:'Gp5',x1:'PHY',x2:'BIO',x3:'ICT',teacherMap:{math:{Gp5:'QAA'},electives:{x1:{PHY:'QAB',JAP:'QAC'},x2:{BIO:'QAD'},x3:{PHY:'QAE',HIST:'QAC',ICT:'QAF'}}}};
+ assert.equal(S.evaluate({subject:'Physics',content:'Fictional',teacher:'QAB'},p).visible,true);
+ assert.equal(S.evaluate({subject:'Physics',content:'Fictional',teacher:'QAE'},p).visible,false);
+ assert.equal(S.evaluate({subject:'History',content:'Fictional',teacher:'QAC'},p).visible,false);
+ assert.equal(S.evaluate({subject:'Japanese',content:'Fictional',teacher:'QAC'},{...p,x1:'JAP'}).visible,true);
+ assert.deepEqual(S.evaluate({subject:'Mathematics',content:'Fictional',teacher:'QAA'},p),{visible:true,warning:''});
+});
+
+test('incomplete elective maps never turn a missing entry into negative evidence',()=>{
+ const p={mathGroup:'ALL',x1:'CHEM',x2:'BIO',x3:'PHY',teacherMap:{math:{},electives:{x1:{PHY:'QAA'},x2:{},x3:{}}}};
+ const r={subject:'Physics',teacher:'QAA',content:'Fictional exercise'};
+ const incomplete=S.evaluate(r,p);assert.equal(incomplete.visible,true);assert.match(incomplete.warning,/未完整/);
+ assert.equal(S.evaluate({...r,content:'X1 fictional exercise'},p).visible,false,'consistent explicit X1 marker disambiguates');
+ const complete={...p,teacherMap:{...p.teacherMap,electives:{...p.teacherMap.electives,x3:{PHY:'QBB'}}}};
+ assert.equal(S.evaluate(r,complete).visible,false,'complete map identifies the unselected X1');
+ const badMap={...p,teacherMap:{...p.teacherMap,electives:{...p.teacherMap.electives,x2:{PHY:'QAA'}}}};
+ const invalid=S.evaluate(r,badMap);assert.equal(invalid.visible,true);assert.match(invalid.warning,/選科表不一致/);
+});
+
+test('contradictory math, unknown subjects and quiz evidence are retained for review',()=>{
+ const p={...profile,mathGroup:'Gp5',x1:'CHEM',x3:'ICT'};
+ for(const r of [
+  {subject:'Mathematics',content:'Gp3 fictional exercise',teacher:'DDD'},
+  {subject:'Mathematics',content:'M1 fictional exercise',teacher:'BBB'},
+  {subject:'Physics',content:'X1 fictional exercise',teacher:'JKL'},
+  {subject:'Unknown fictional subject',content:'X1 fictional exercise',teacher:'ABC'}
+ ]){const result=S.evaluate(r,p);assert.equal(result.visible,true);assert.match(result.warning,/核對/);}
+ const quiz=S.quizDecision({subject:'Physics',title:'Fictional',notes:'',category:'Quiz X1',author:'Added by JKL'},p);
+ assert.equal(quiz.visible,true);assert.match(quiz.warning,/不一致/);
+});
+

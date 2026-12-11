@@ -19,13 +19,14 @@ test('extension popup starts with fixed dimensions, while web stays responsive',
  }
 });
 
-function simulated(width,height,clientHeight=height,protocol='chrome-extension:'){
+function simulated(width,height,clientHeight=height,protocol='chrome-extension:',screenHeight=900){
  const listeners={},values={},classes=new Set(),timers=new Map();let next=0;
  const root={clientHeight,style:{setProperty:(key,value)=>values[key]=value},classList:{contains:x=>classes.has(x),add:x=>classes.add(x)}};
- const window={innerWidth:width,innerHeight:height,addEventListener:(name,fn)=>listeners[name]=fn};
- const runTimers=()=>{while(timers.size){const current=[...timers.values()];timers.clear();for(const fn of current)fn();}};
+ const window={innerWidth:width,innerHeight:height,screen:{availHeight:screenHeight},addEventListener:(name,fn)=>listeners[name]=fn};
+ const runBatch=()=>{const current=[...timers.values()];timers.clear();for(const fn of current)fn();};
+ const runTimers=()=>{while(timers.size)runBatch();};
  vm.runInNewContext(fit,{location:{protocol},document:{documentElement:root},window,setTimeout:fn=>{const id=++next;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)});
- return {listeners,values,classes,window,runTimers};
+ return {listeners,values,classes,window,runBatch,runTimers};
 }
 
 test('fixed popup does not shrink to a transient tiny startup viewport',()=>{
@@ -36,6 +37,14 @@ test('fixed popup does not shrink to a transient tiny startup viewport',()=>{
 test('genuinely constrained popup uses concrete sizes and restores scrollbar gutter',()=>{
  const s=simulated(499,360,345);s.listeners.load();s.runTimers();
  assert.equal(s.classes.has('popup-constrained'),true);assert.equal(s.values['--popup-width'],'499px');assert.equal(s.values['--popup-height'],'360px');
+});
+
+test('extremely short confirmed screen remeasures after an extra delay and does not cover controls',()=>{
+ const s=simulated(379,90,75,'chrome-extension:',180);s.listeners.load();s.runBatch();
+ assert.equal(s.classes.has('popup-constrained'),false,'must wait for Chrome startup');
+ s.runBatch();assert.equal(s.classes.has('popup-constrained'),true);s.runTimers();
+ assert.equal(s.values['--popup-width'],'379px');assert.equal(s.values['--popup-height'],'90px');
+ assert.match(css,/@media\s*\(max-height:\s*160px\)[\s\S]*\.topbar\s*\{\s*position:\s*static/);
 });
 
 test('web execution does not install popup resize logic',()=>{

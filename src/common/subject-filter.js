@@ -5,6 +5,13 @@
  'use strict';
  const CODES=['PHY','CHEM','HIST','CHIS','JAP','ECON','BAFS','BIO','TH','VA','GEOG','ICT'];
  const LABELS=Object.freeze({PHY:'Physics',CHEM:'Chemistry',HIST:'History',CHIS:'Chinese History',JAP:'Japanese',ECON:'Economics',BAFS:'BAFS',BIO:'Biology',TH:'THS／旅遊與款待',VA:'Visual Arts',GEOG:'Geography',ICT:'ICT'});
+ // Subject availability only, transcribed from the supplied selection table.
+ // Teacher codes and any student's individual selections are NOT included.
+ const BLOCK_SUBJECTS=Object.freeze({
+  x1:Object.freeze(['PHY','CHEM','HIST','CHIS','JAP','ECON']),
+  x2:Object.freeze(['BAFS','BIO','CHEM','CHIS','TH','VA']),
+  x3:Object.freeze(['BIO','ECON','GEOG','HIST','ICT','PHY'])
+ });
  const mathGroups=Object.freeze(['Gp1','Gp2','Gp3','Gp4','Gp5','Gp6']);
  const normal=v=>String(v==null?'':v).normalize('NFKC').toUpperCase().replace(/\s+/g,' ').trim();
  const tokens=v=>new Set(normal(v).match(/\b[A-Z]{2,8}\b/g)||[]);
@@ -33,35 +40,64 @@
  function moduleAllowed(n,choice){return choice==='ALL'||choice==='M'+n;}
  function mapFor(profile){return profile&&profile.teacherMap&&typeof profile.teacherMap==='object'?profile.teacherMap:{math:{},electives:{}};}
  function allPairs(profile){const maps=mapFor(profile).electives||{};const out=[];for(const b of ['x1','x2','x3'])for(const [code,teacher] of Object.entries(maps[b]||{}))if(CODES.includes(code)&&/^[A-Z]{2,8}$/.test(String(teacher)))out.push({block:b,code,teacher});return out;}
+ function blockAllows(profile,block,code){
+  const choice=profile[block];
+  // A legacy choice outside the current table is unresolved, not an exclusion.
+  return !choice||choice==='ALL'||!BLOCK_SUBJECTS[block]?.includes(choice)||choice===code;
+ }
  function filterMath(record,profile){
   const subject=normal(record.subject),content=normal(record.content),teachers=tokens(record.teacher),contentTokens=tokens(content),map=mapFor(profile).math||{};
   let modules=mathNumbers(subject+' '+content);const choice=moduleForMathGroup(profile.mathGroup),t1=map.Gp1,t2=map.Gp2;
   const teacherModules=[];if(t1&&teachers.has(t1))teacherModules.push('1');if(t2&&teachers.has(t2))teacherModules.push('2');
   if(!modules.length&&(/\bEXTENDED\b|延伸/.test(subject))){modules=teacherModules;if(!modules.length)return res(true,'延伸單元未能確認，請核對 SMS');}
-  if(modules.length){let warning='';if(teacherModules.length&&!teacherModules.some(x=>modules.includes(x))){modules=teacherModules;warning='M1／M2 標記與老師不一致；依已設定的老師對照分類，請核對 SMS';}return res(modules.some(n=>moduleAllowed(n,choice)),warning);}
+  if(modules.length){
+   if(teacherModules.length&&!teacherModules.some(x=>modules.includes(x)))return res(true,'M1／M2 標記與老師不一致；請核對 SMS');
+   return res(modules.some(n=>moduleAllowed(n,choice)));
+  }
   const chosen=mathGroups.includes(profile.mathGroup)?profile.mathGroup:'ALL';if(chosen==='ALL')return res(true);
   const explicit=groupMarkers(subject+' '+content),fromTeacher=mathGroups.filter(g=>map[g]&&teachers.has(map[g])),fromContent=mathGroups.filter(g=>map[g]&&contentTokens.has(map[g]));
   const candidates=new Set([...explicit,...fromTeacher,...fromContent]);if(!candidates.size)return res(true,'數學組別未能確認，請核對 SMS');
-  const conflict=explicit.length&&fromTeacher.length&&!explicit.some(g=>fromTeacher.includes(g));
-  if(candidates.has(chosen))return res(true,conflict?'數學組別與老師不一致，請核對 SMS':'');
+  const conflict=fromTeacher.length&&((explicit.length&&!explicit.some(g=>fromTeacher.includes(g)))||(fromContent.length&&!fromContent.some(g=>fromTeacher.includes(g))));
+  if(conflict)return res(true,'數學組別或內容與老師不一致，請核對 SMS');
+  if(candidates.has(chosen))return res(true);
   if(!explicit.length&&((t1&&(teachers.has(t1)||contentTokens.has(t1))&&moduleAllowed('1',choice))||(t2&&(teachers.has(t2)||contentTokens.has(t2))&&moduleAllowed('2',choice))))return res(true,'可能是 M1／M2，缺少明確組別標記，請核對 SMS');
   return res(false);
  }
  function filterElective(record,profile){
   const code=electiveSubject(record.subject),blocks=electiveBlocks((record.subject||'')+' '+(record.content||'')),teacher=tokens(record.teacher),pairs=allPairs(profile),teacherPairs=pairs.filter(p=>teacher.has(p.teacher)),matching=code?teacherPairs.filter(p=>p.code===code):[];
-  const allowed=p=>!profile[p.block]||profile[p.block]==='ALL'||profile[p.block]===p.code;
-  const show=(a,w='')=>res(a.some(allowed),w);
-  if(!code&&!blocks.length)return res(true,'未列於選科表，請核對是否適用');
-  if(matching.length){let w='';if(blocks.length&&!matching.some(p=>blocks.includes(p.block)))w='X 組標記與老師不一致；依已設定的老師對照分類，請核對 SMS';else if(matching.length>1)w='有多個老師或組別，請核對 SMS';return show(matching,w);}
-  if(code&&teacherPairs.length)return res(true,'科目與老師不一致，無法確認組別，請核對 SMS');
-  if(!code&&teacherPairs.length){const same=teacherPairs.filter(p=>blocks.includes(p.block)),possible=teacherPairs.length===1?teacherPairs:same.length===1?same:teacherPairs;return show(possible,'科目或 X 組別未能確認，請核對 SMS');}
-  if(blocks.length){if(!code)return res(true,'科目或 X 組別未能確認，請核對 SMS');return show(blocks.map(block=>({block,code})),'未能以老師確認，已按 X 標記分類；請核對 SMS');}
-  // Without a complete teacher mapping we must not assume which block a
-  // subject belongs to: retain it with a warning rather than hide it.
-  const possible=pairs.filter(p=>p.code===code);
-  if(!possible.length)return res(true,'X 組別未能確認，請核對 SMS');
-  // An incomplete mapping cannot establish that these are the only blocks.
-  return res(true,'缺少明確 X 標記或老師，請核對 SMS');
+  const allowed=p=>blockAllows(profile,p.block,p.code),show=(a,w='')=>res(a.some(allowed),w);
+  // An unrecognised subject cannot safely be excluded by guessing its teacher.
+  if(!code)return res(true,'未列於選科表，請核對是否適用');
+  const possible=Object.keys(BLOCK_SUBJECTS).filter(block=>BLOCK_SUBJECTS[block].includes(code)).map(block=>({block,code}));
+  if(!possible.length)return res(true,'未列於選科表，請核對是否適用');
+  if(blocks.some(block=>!BLOCK_SUBJECTS[block]?.includes(code)))return res(true,'X 組標記與選科表不一致，請核對 SMS');
+  if(matching.some(p=>!BLOCK_SUBJECTS[p.block]?.includes(code)))return res(true,'私人老師對照與選科表不一致，請核對 SMS');
+  if(matching.length){
+   if(blocks.length){
+    const teacherBlocks=new Set(matching.map(p=>p.block));
+    if(blocks.some(b=>!teacherBlocks.has(b)))return res(true,'X 組標記與老師對照不一致，請核對 SMS');
+    // A marker can distinguish the same teacher teaching this subject in more
+    // than one block; honour the explicit, consistent marker.
+    return show(blocks.map(block=>({block,code})),blocks.length>1?'有多個 X 組標記，請核對 SMS':'');
+   }
+   // A partial map cannot prove the teacher does not also teach an unmapped
+   // block. Keep those blocks possible rather than treating missing entries as
+   // negative evidence. A complete imported map remains fully discriminating.
+   const maps=mapFor(profile).electives||{},missing=possible.filter(p=>!(maps[p.block]&&maps[p.block][code]));
+   const candidates=[...new Set([...matching.map(p=>p.block),...missing.map(p=>p.block)])].map(block=>({block,code}));
+   const decisions=candidates.map(allowed);if(!decisions.some(Boolean))return res(false);
+   if(decisions.some(x=>!x))return res(true,missing.length?'私人老師對照未完整涵蓋此科，未能分辨 X 組；請核對 SMS':'有多個老師或組別，請核對 SMS');
+   return res(true,matching.length>1?'有多個老師或組別，請核對 SMS':'');
+  }
+  if(teacherPairs.length)return res(true,'科目與老師不一致，無法確認組別，請核對 SMS');
+  if(blocks.length)return show(blocks.map(block=>({block,code})),blocks.length>1?'有多個 X 組標記，請核對 SMS':'');
+  // Use the subject-only selection table even when no teacher map has been
+  // imported. If every possible block is excluded, the elective is hidden.
+  // If a subject occurs in both an included and excluded block, do NOT guess
+  // which teacher/group the item belongs to: retain it with a clear warning.
+  const decisions=possible.map(allowed);if(!decisions.some(Boolean))return res(false);
+  if(decisions.some(x=>!x))return res(true,'此科跨多個 X 組，未能分辨組別；請匯入私人老師對照或核對 SMS');
+  return res(true);
  }
  function evaluate(record,profile={}){
   if(!record||typeof record!=='object')return res(true);
@@ -75,10 +111,11 @@
   if(isCommonSubject(event.subject))return res(true);
   const code=electiveSubject(event.subject),blocks=electiveBlocks(event.category||'');
   if(code&&blocks.length){
+   if(blocks.some(block=>!BLOCK_SUBJECTS[block]?.includes(code)))return res(true,'小測 X 標記與選科表不一致，請核對 SMS');
    const creators=tokens(event.author),possibleCreators=allPairs(profile).filter(p=>p.code===code&&creators.has(p.teacher)).map(p=>p.block);
    const conflict=possibleCreators.length&&!possibleCreators.some(b=>blocks.includes(b));
-   const possible=conflict?[...new Set([...blocks,...possibleCreators])]:blocks;
-   return res(possible.some(b=>!profile[b]||profile[b]==='ALL'||profile[b]===code),conflict?'小測 X 標記與新增者代號不一致；新增者未必是授課老師，請核對 SMS':'');
+   if(conflict)return res(true,'小測 X 標記與新增者代號不一致；新增者未必是授課老師，請核對 SMS');
+   return res(blocks.some(b=>blockAllows(profile,b,code)),blocks.length>1?'有多個 X 組標記，請核對 SMS':'');
   }
   return evaluate({subject:event.subject,content:[event.title,event.notes,event.category].filter(Boolean).join(' '),teacher:''},profile);
  }
@@ -97,6 +134,6 @@
   if(Object.keys(result.math).length!==6||['x1','x2','x3'].some(b=>!Object.keys(result.electives[b]).length))throw new Error('對照表不完整，請選擇 1.10.1 的 subject-filter.js。');
   return result;
  }
- const api={CODES,LABELS,mathGroups,electiveSubject,isCommonSubject,electiveBlocks,moduleForMathGroup,groupMarkers,evaluate,quizDecision,importLegacyMap};
+ const api={CODES,LABELS,BLOCK_SUBJECTS,mathGroups,electiveSubject,isCommonSubject,electiveBlocks,moduleForMathGroup,groupMarkers,evaluate,quizDecision,importLegacyMap};
  root.BSMSRealSubject=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(globalThis);

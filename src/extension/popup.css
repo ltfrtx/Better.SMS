@@ -38,3 +38,7 @@ html.extension body {
 @media (max-width: 480px) {
   html.extension .welcome { display: none; }
 }
+/* A sticky 58px header would cover controls in an extremely short popup. */
+@media (max-height: 160px) {
+  html.extension .topbar { position: static; }
+}
