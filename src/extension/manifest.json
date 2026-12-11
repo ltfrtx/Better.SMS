@@ -2,22 +2,48 @@
   "manifest_version": 3,
   "name": "Better.SMS Hybrid",
   "short_name": "Better.SMS",
-  "version": "2.0.4",
-  "version_name": "Better.SMS Hybrid 2.0.4",
+  "version": "2.0.5",
+  "version_name": "Better.SMS Hybrid 2.0.5",
   "minimum_chrome_version": "111",
-  "description": "功課、提醒、選科、時間分析及月曆；與 iPad 書籤共用私人雲端帳號。",
-  "permissions": ["storage", "alarms"],
-  "host_permissions": ["https://sms.twghlkss.edu.hk/*", "https://vatezubbamkrilnuuxqq.supabase.co/*"],
+  "description": "功課、提醒、選科、時間分析及月曆；以裝置配對同步 iPad 和 Chrome。",
+  "permissions": [
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://sms.twghlkss.edu.hk/*",
+    "https://vatezubbamkrilnuuxqq.supabase.co/*"
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "Better.SMS Hybrid",
-    "default_icon": {"16":"icon16.png","48":"icon48.png","128":"icon128.png"}
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
   },
-  "icons": {"16":"icon16.png","48":"icon48.png","128":"icon128.png"},
-  "background": {"service_worker":"background.js"},
-  "content_scripts": [{
-    "matches": ["https://sms.twghlkss.edu.hk/student/*"],
-    "js": ["date-utils.js","homework-parser.js","sms-document.js","calendar-parser.js","content.js"],
-    "run_at": "document_idle"
-  }]
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://sms.twghlkss.edu.hk/student/*"
+      ],
+      "js": [
+        "date-utils.js",
+        "homework-parser.js",
+        "sms-document.js",
+        "calendar-parser.js",
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
 }

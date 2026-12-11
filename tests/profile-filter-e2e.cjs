@@ -31,13 +31,13 @@ async function backend(){
   if(u.origin===SB){
    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers,body:''});let data,status=200;
    q.calls.push({path:u.pathname,method:req.method(),auth:req.headers().authorization||'',post:req.postData()});
-   if(u.pathname==='/auth/v1/token')data={access_token:'fake-access',refresh_token:'fake-refresh',expires_in:3600};
-   else if((req.headers().authorization||'')!=='Bearer fake-access'){status=401;data={};}
-   else if(u.pathname==='/rest/v1/bettersms_real_state_v1')data=[q.row];
-   else if(u.pathname==='/rest/v1/bettersms_subject_reference_v1'){
+   const input=req.postData()?JSON.parse(req.postData()):{};
+   if(input.p_key!=='a1'.repeat(32)){status=403;data={};}
+   else if(u.pathname==='/rest/v1/rpc/bettersms_pair_read_v1')data=[q.row];
+   else if(u.pathname==='/rest/v1/rpc/bettersms_pair_reference_v1'){
     if(q.mapMode==='offline'){status=503;data={};}else if(q.mapMode==='malformed')data=[{revision:1,teacher_map:{}}];else data=[{revision:1,teacher_map:map}];
-   }else if(u.pathname==='/rest/v1/rpc/bettersms_real_commit_v1'){
-    const input=JSON.parse(req.postData());if(input.p_expected_revision!==q.row.revision){status=400;data={code:'P0001',message:'revision_conflict'};}
+   }else if(u.pathname==='/rest/v1/rpc/bettersms_pair_commit_v1'){
+    if(input.p_expected_revision!==q.row.revision){status=400;data={code:'P0001',message:'revision_conflict'};}
     else{M.validateState(input.p_payload);q.writes.push(input.p_payload);q.row={revision:q.row.revision+1,payload:input.p_payload,updated_at:'2026-10-29T00:01:00Z'};data=[q.row];}
    }else throw Error('Unexpected fake route');
    return route.fulfill({status,headers,body:JSON.stringify(data)});
@@ -51,13 +51,13 @@ async function run(engine){
  const ctx=await browser.newContext({viewport:{width:834,height:1024}}),page=await ctx.newPage();let errors=[];
  page.on('pageerror',e=>errors.push(e.message));await ctx.route('**/*',b.route);
  try{
-  await page.goto(APP+'/real/index.html');await page.fill('#email','fictional@example.invalid');await page.fill('#password','FICTIONAL-CLOUD-PASSWORD');await page.click('#login-button');
+  await page.goto(APP+'/real/index.html');await page.fill('#pair-input','a1'.repeat(32));await page.click('#pair-connect');
   await page.waitForSelector('#signed-in:not([hidden])');await page.waitForSelector('#read-button:not([disabled])');
   assert.equal(await page.locator('#legacy-map-file').count(),0,'no JS import required or offered');
   assert.equal(await page.locator('#homework-list .record-card').count(),13);
-  assert.equal(b.q.calls.filter(c=>c.path==='/rest/v1/bettersms_subject_reference_v1').length,1);
-  assert.ok(b.q.calls.filter(c=>c.path==='/rest/v1/bettersms_subject_reference_v1').every(c=>c.method==='GET'&&c.auth==='Bearer fake-access'&&!c.post));
-  await page.click('#profile-details > summary');assert.match(await page.locator('#profile-map-summary').textContent(),/已自動載入/);
+  assert.equal(b.q.calls.filter(c=>c.path==='/rest/v1/rpc/bettersms_pair_reference_v1').length,1);
+  assert.ok(b.q.calls.filter(c=>c.path==='/rest/v1/rpc/bettersms_pair_reference_v1').every(c=>c.method==='POST'&&!c.auth&&JSON.parse(c.post).p_key==='a1'.repeat(32)));
+  await page.click('#profile-details > summary');assert.match(await page.locator('#profile-map-summary').textContent(),/老師對照已載入/);
   for(const [field,value] of [['math','Gp5'],['x1','PHY'],['x2','TH'],['x3','ICT']])await page.selectOption('#profile-'+field,value);
   assert.match(await page.locator('#subject-filter-summary').innerText(),/尚未儲存/);
   assert.equal(await page.locator('#homework-list .record-card').count(),13,'unsaved changes must not masquerade as saved');
@@ -72,16 +72,16 @@ async function run(engine){
   await page.check('#show-all-subjects');assert.equal(await page.locator('#homework-list .record-card').count(),13);assert.match(await page.locator('#homework-list').innerText(),/按選科原本隱藏/);assert.equal(b.q.writes.length,1,'review mode must not write cloud state');
   await page.uncheck('#show-all-subjects');assert.equal(await page.locator('#homework-list .record-card').count(),8);
   await page.reload();await page.waitForSelector('#read-button:not([disabled])');assert.equal(await page.locator('#homework-list .record-card').count(),8);assert.equal(await page.locator('#profile-x1').inputValue(),'PHY');
-  b.q.mapMode='offline';await page.click('#read-button');await page.waitForSelector('#read-button:not([disabled])');assert.match(await page.locator('#subject-filter-summary').innerText(),/對照未能載入/);
-  assert.match(await page.locator('#profile-map-summary').textContent(),/未能載入/);assert.match(await page.locator('#homework-list').innerText(),/fictional other group/,'unknown group must remain rather than vanish when reference fails');
-  b.q.mapMode='malformed';await page.click('#read-button');await page.waitForSelector('#read-button:not([disabled])');assert.match(await page.locator('#profile-map-summary').textContent(),/未能載入/);
-  b.q.mapMode='good';await page.click('#read-button');await page.waitForSelector('#read-button:not([disabled])');assert.match(await page.locator('#profile-map-summary').textContent(),/已自動載入/);assert.equal(await page.locator('#homework-list .record-card').count(),8);
+  b.q.mapMode='offline';await page.click('#read-button');await page.waitForSelector('#read-button:not([disabled])');assert.match(await page.locator('#subject-filter-summary').innerText(),/對照未載入/);
+  assert.match(await page.locator('#profile-map-summary').textContent(),/未載入/);assert.match(await page.locator('#homework-list').innerText(),/fictional other group/,'unknown group must remain rather than vanish when reference fails');
+  b.q.mapMode='malformed';await page.click('#read-button');await page.waitForSelector('#read-button:not([disabled])');assert.match(await page.locator('#profile-map-summary').textContent(),/未載入/);
+  b.q.mapMode='good';await page.click('#read-button');await page.waitForSelector('#read-button:not([disabled])');assert.match(await page.locator('#profile-map-summary').textContent(),/老師對照已載入/);assert.equal(await page.locator('#homework-list .record-card').count(),8);
   // A previous per-account map remains intact and continues to override the shared reference.
   const changed=M.clone(b.q.row.payload);changed.profile.teacherMap.electives.x3.PHY='QZZ';b.q.row={...b.q.row,revision:3,payload:changed};
-  await page.click('#read-button');await page.locator('#revision-label').filter({hasText:'版本 3'}).waitFor();assert.match(await page.locator('#profile-map-summary').textContent(),/保留原有個人對照/);
+  await page.click('#read-button');await page.locator('#revision-label').filter({hasText:'版本 3'}).waitFor();assert.match(await page.locator('#profile-map-summary').textContent(),/保留個人對照/);
   await page.click('#profile-details > summary');await page.selectOption('#profile-math','Gp3');await page.click('#save-profile');await page.locator('#revision-label').filter({hasText:'版本 4'}).waitFor();
   assert.deepEqual(b.q.row.payload.profile.teacherMap,changed.profile.teacherMap);assert.deepEqual(b.q.row.payload.homework,changed.homework);
-  assert.deepEqual(errors,[]);console.log(engine.name(),'fictional iPad-sized UI: automatic authenticated reference, screenshot selections, safety, review, reload, offline/retry, existing map/state: PASS');
+  assert.deepEqual(errors,[]);console.log(engine.name(),'fictional iPad-sized UI: automatic pair-authorized reference, screenshot selections, safety, review, reload, offline/retry, existing map/state: PASS');
  }finally{await ctx.close();await browser.close();}
 }
 (async()=>{for(const engine of process.env.ONLY_CHROMIUM?[chromium]:process.env.ONLY_WEBKIT?[webkit]:[chromium,webkit])await run(engine);})().catch(e=>{console.error(e);process.exit(1);});

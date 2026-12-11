@@ -1400,3 +1400,13 @@ footer { color: #72859a; line-height: 1.7; }
 @media (prefers-reduced-motion: reduce) {
   .chevron, .primary, .secondary, .quiet, .danger, .icon-button { transition: none; }
 }
+
+/* Pairing is shown only during setup or when the user opens settings. */
+.legacy-migration { margin-top: 20px; padding-top: 14px; border-top: 1px solid #e5edf6; color: #4d6683; }
+.legacy-migration > summary { cursor: pointer; color: #456793; font-weight: 700; }
+.legacy-migration[open] > p { margin: 12px 0 0; }
+#invite-setup { margin: 18px 0; }
+#pair-form { margin-top: 18px; }
+#pair-output-label { margin: 14px 0; }
+#pair-output { width: 100%; resize: vertical; min-height: 82px; font-size: 16px; overflow-wrap: anywhere; }
+#pair-details .button-row { margin-top: 10px; }

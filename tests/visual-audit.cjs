@@ -60,9 +60,9 @@ async function run(){
    if(u.origin===SB){
     const headers={'content-type':'application/json','access-control-allow-origin':'*','access-control-allow-headers':'authorization,apikey,content-type,accept','access-control-allow-methods':'GET,POST,OPTIONS'};
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers,body:''});let data;
-    if(u.pathname==='/auth/v1/token')data={access_token:'fake-access',refresh_token:'fake-refresh',expires_in:3600};
-    else if(u.pathname==='/rest/v1/bettersms_real_state_v1')data=[fake.row];
-    else if(u.pathname==='/rest/v1/bettersms_subject_reference_v1')data=[{revision:1,teacher_map:fake.map}];
+    const input=req.postData()?JSON.parse(req.postData()):{};if(input.p_key!=='a1'.repeat(32))return route.fulfill({status:403,headers,body:'{}'});
+    if(u.pathname==='/rest/v1/rpc/bettersms_pair_read_v1')data=[fake.row];
+    else if(u.pathname==='/rest/v1/rpc/bettersms_pair_reference_v1')data=[{revision:1,teacher_map:fake.map}];
     else throw Error('Unexpected mock endpoint '+u.pathname);
     return route.fulfill({status:200,headers,body:JSON.stringify(data)});
    }
@@ -74,12 +74,12 @@ async function run(){
   assert.ok(Math.abs(brand.x-login.x)<2,'header and body left edges should align '+vp.name);
   const mark=await page.locator('.mark').boundingBox(),dot=await page.locator('.mark span').boundingBox();
   assert.ok(dot.x>=mark.x&&dot.y>=mark.y&&dot.x+dot.width<=mark.x+mark.width&&dot.y+dot.height<=mark.y+mark.height,'logo dot must stay inside its mark '+vp.name);
-  await inside(page,'#email','.login-panel');await inside(page,'#password','.login-panel');
-  assert.ok(parseFloat(await page.locator('#email').evaluate(el=>getComputedStyle(el).fontSize))>=16,'avoid iOS input zoom');
+  await inside(page,'#pair-input','.login-panel');await inside(page,'#pair-connect','.login-panel');
+  assert.ok(parseFloat(await page.locator('#pair-input').evaluate(el=>getComputedStyle(el).fontSize))>=16,'avoid iOS input zoom');
   await shot('login');
-  await page.fill('#email','fictional@example.invalid');await page.fill('#password','fictional-password');await page.click('#login-button');
+  await page.fill('#pair-input','a1'.repeat(32));await page.click('#pair-connect');
   await page.waitForSelector('#read-button:not([disabled])');await page.waitForSelector('#homework-list .record-card');
-  await checkPage(page,'homework '+vp.name);await inside(page,'#from-date','.sync-fields');await inside(page,'#sync-month','.sync-fields');
+  await checkPage(page,'homework '+vp.name);await page.locator('#sync-panel > summary').click();await inside(page,'#from-date','.sync-fields');await inside(page,'#sync-month','.sync-fields');
   const tabs=await page.locator('.tabs .tab').evaluateAll(ns=>ns.map(n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,scroll:n.scrollWidth,client:n.clientWidth}}));
   assert.equal(tabs.length,4);for(let i=0;i<tabs.length;i++){assert.ok(tabs[i].h>=44&&tabs[i].scroll<=tabs[i].client+1,'tab clips text or target too small '+vp.name);if(i)assert.ok(tabs[i-1].x+tabs[i-1].w<=tabs[i].x+1,'overlapping tabs '+vp.name);}
   if(vp.width>480){const cards=await page.locator('#homework-list .record-card').all();const a=await cards[0].locator('.record-meta').boundingBox(),b=await cards[1].locator('.record-meta').boundingBox();assert.ok(Math.abs((a.y+a.height)-(b.y+b.height))<2,'card footers should align '+vp.name);}
@@ -111,6 +111,7 @@ async function run(){
   await page.click('#calendar-detention');assert.ok(await page.locator('#calendar-detention').evaluate(e=>e.classList.contains('selected')));
   await page.click('#calendar-quiz');assert.ok(await page.locator('.calendar-event').first().isVisible(),'quiz events restored');
   await checkPage(page,'calendar interactions '+vp.name);await shot('calendar');
+  await page.locator('.data-panel > summary').click();await page.locator('#pair-details > summary').click();await page.click('#show-pair');await page.waitForSelector('#pair-output-label:not([hidden])');await inside(page,'#pair-output','#pair-details');await checkPage(page,'pair settings '+vp.name);await shot('pair-settings');
   const measurements=await page.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));
   console.log(engine.name(),vp.name,JSON.stringify(measurements),'errors',errors.length);assert.deepEqual(errors,[]);
   await context.close();

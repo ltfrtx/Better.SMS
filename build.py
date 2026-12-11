@@ -42,7 +42,7 @@ if code.count('__BSMS_APP_ORIGIN__')!=1:raise RuntimeError('bookmark origin plac
 bookmark='/* Embedded source-built bookmark, no external script request. */\nglobalThis.BSMS_BOOKMARK_TEMPLATE='+json.dumps(code,ensure_ascii=True)+';\n'
 (SITE/'real'/'bookmark-data.js').write_text(bookmark,encoding='utf-8')
 (SITE/'real'/'bookmark-capture.source.js').write_text((S/'web'/'bookmark-capture.js').read_text(encoding='utf-8'),encoding='utf-8')
-web_common=['date-utils.js','analysis-utils.js','analysis-ui.js','subject-filter.js','model.js','cloud.js','homework-parser.js','sms-document.js','calendar-parser.js']
+web_common=['date-utils.js','analysis-utils.js','analysis-ui.js','subject-filter.js','model.js','cloud.js','pair-cloud.js','pair-manager.js','homework-parser.js','sms-document.js','calendar-parser.js']
 for name in web_common:shutil.copy2(S/'common'/name,SITE/'real'/name)
 for name in ['index.html','app.css','app.js']:shutil.copy2(S/'web'/name,SITE/'real'/name)
 shutil.copy2(R/'LICENSE',SITE/'real'/'LICENSE.txt')

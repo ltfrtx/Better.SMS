@@ -33,15 +33,14 @@ const root=path.resolve(__dirname,'..');
    globalThis.__qaRow={revision:1,payload:state,updated_at:'2026-10-29T12:00:00Z'};
    globalThis.fetch=async(url,options)=>{
     const p=new URL(url).pathname;let status=200,data;
-    if(p==='/auth/v1/token'){
-     const body=JSON.parse(options.body);if(body.email!=='fictional@example.invalid'||body.password!=='FICTIONAL-CLOUD-PASSWORD')return new Response('{}',{status:400});
-     data={access_token:'fake-access',refresh_token:'fake-refresh',expires_in:3600};
-    }else if(p==='/rest/v1/bettersms_real_state_v1')data=[globalThis.__qaRow];
-    else if(p==='/rest/v1/bettersms_subject_reference_v1')data=[{revision:1,teacher_map:reference}];
-    else if(p==='/rest/v1/rpc/bettersms_real_commit_v1'){
-     const body=JSON.parse(options.body);if(body.p_expected_revision!==globalThis.__qaRow.revision)return new Response(JSON.stringify({code:'P0001',message:'revision_conflict'}),{status:400});
+    const body=JSON.parse(options.body||'{}');
+    if(body.p_key!=='ab'.repeat(32))return new Response('{}',{status:403});
+    if(p==='/rest/v1/rpc/bettersms_pair_read_v1')data=[globalThis.__qaRow];
+    else if(p==='/rest/v1/rpc/bettersms_pair_reference_v1')data=[{revision:1,teacher_map:reference}];
+    else if(p==='/rest/v1/rpc/bettersms_pair_commit_v1'){
+     if(body.p_expected_revision!==globalThis.__qaRow.revision)return new Response(JSON.stringify({code:'P0001',message:'revision_conflict'}),{status:400});
      globalThis.__qaRow={revision:body.p_expected_revision+1,payload:body.p_payload,updated_at:'2026-10-29T12:01:00Z'};data=[globalThis.__qaRow];
-    }else if(p==='/auth/v1/logout')return new Response(null,{status:204});
+    }
     else throw Error('Unexpected route');
     return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
    };
@@ -90,7 +89,7 @@ const root=path.resolve(__dirname,'..');
    const root=document.documentElement,body=document.body,box=x=>{const r=x.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
    return {width:innerWidth,height:innerHeight,root:box(root),rootClientWidth:root.clientWidth,rootClientHeight:root.clientHeight,bodyClientWidth:body.clientWidth,bodyScrollWidth:body.scrollWidth,bodyClientHeight:body.clientHeight,bodyScrollHeight:body.scrollHeight,
     screenWidth:screen.availWidth,screenHeight:screen.availHeight,constrained:root.classList.contains('popup-constrained'),welcome:getComputedStyle(document.querySelector('.welcome')).display,
-    form:box(document.querySelector('#login-form')),email:box(document.querySelector('#email')),login:box(document.querySelector('#login-button'))};
+    form:box(document.querySelector('#pair-form')),email:box(document.querySelector('#pair-input')),login:box(document.querySelector('#pair-connect'))};
   });
   const minimumHeight=geometry.screenHeight<=240?60:120;
   assert.ok(geometry.width>=240&&geometry.height>=minimumHeight,`popup too small: ${JSON.stringify(geometry)}`);
@@ -101,15 +100,14 @@ const root=path.resolve(__dirname,'..');
   if(geometry.width<=480)assert.equal(geometry.welcome,'none','small display should prioritise login');
   // Exercise visible controls with actual CDP mouse and keyboard input, not
   // JavaScript element.click(). scrollIntoView checks they remain reachable.
-  await click('#email');await cmd('Input.insertText',{text:'fictional@example.invalid'});
-  await click('#password');await cmd('Input.insertText',{text:'FICTIONAL-CLOUD-PASSWORD'});
-  await click('#login-button');
+  await click('#pair-input');await cmd('Input.insertText',{text:'ab'.repeat(32)});
+  await click('#pair-connect');
   await evaluate(async()=>{
    const $=id=>document.getElementById(id);
    for(let i=0;i<100;i++){
     if(!$('signed-in').hidden&&!$('desktop-sync').disabled&&document.querySelectorAll('#homework-list .record-card').length===2)return;
     await new Promise(r=>setTimeout(r,50));
-   }throw Error('Fictional login or records timed out');
+   }throw Error('Fictional pairing or records timed out');
   });
   await click('#homework-list input[type=checkbox]');
   await evaluate(async()=>{
@@ -126,6 +124,6 @@ const root=path.resolve(__dirname,'..');
    rootWidth:document.documentElement.clientWidth,bodyWidth:document.body.clientWidth,scrollWidth:document.body.scrollWidth}));
   assert.equal(after.records,2);assert.equal(after.checked,1);assert.ok(after.scrollWidth<=after.bodyWidth+1,`signed-in page horizontal overflow: ${JSON.stringify(after)}`);
   if(process.env.POPUP_SCREENSHOT){const shot=await cmd('Page.captureScreenshot',{format:'png'});fs.writeFileSync(process.env.POPUP_SCREENSHOT,Buffer.from(shot.data,'base64'));}
-  console.log('Chrome actual action popup, scale',scale,'viewport',geometry.width+'×'+geometry.height,'screen',geometry.screenWidth+'×'+geometry.screenHeight,'constrained',geometry.constrained,'login, fictional records/mark/analysis/calendar, no horizontal overflow: PASS');
+  console.log('Chrome actual action popup, scale',scale,'viewport',geometry.width+'×'+geometry.height,'screen',geometry.screenWidth+'×'+geometry.screenHeight,'constrained',geometry.constrained,'pairing, fictional records/mark/analysis/calendar, no horizontal overflow: PASS');
  }finally{await ctx.close();fs.rmSync(stage,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exit(1);});

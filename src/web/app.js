@@ -1,47 +1,56 @@
 /* Better.SMS Hybrid UI shared by the web app and the independent extension. */
 (() => {
  'use strict';
- const M=globalThis.BSMSRealModel,C=globalThis.BSMSRealCloud,S=globalThis.BSMSRealSubject,D=globalThis.BetterSMSDateUtils,A=globalThis.BetterSMSAnalysisUI;
+ const M=globalThis.BSMSRealModel,C=globalThis.BSMSRealCloud,P=globalThis.BSMSPairCloud,PM=globalThis.BSMSPairManager,S=globalThis.BSMSRealSubject,D=globalThis.BetterSMSDateUtils,A=globalThis.BetterSMSAnalysisUI;
  const desktop=location.protocol==='chrome-extension:';
  const allowedOrigins=['https://bettersms-ipad-demo.vercel.app','https://bettersms-ipad-demo-ltf306s-projects.vercel.app'];
  const SMS='https://sms.twghlkss.edu.hk',sessionKey='bettersms_real_session_v1';
  const $=id=>document.getElementById(id), own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
- if(!M||!C||!S||!D||!A)return;
+ if(!M||!C||!P||!PM||!S||!D||!A)return;
  if(desktop)document.documentElement.classList.add('extension');
  const sessionStore={async get(){try{const x=sessionStorage.getItem(sessionKey);return x?JSON.parse(x):null;}catch(_){return null;}},async set(x){sessionStorage.setItem(sessionKey,JSON.stringify(x));},async remove(){try{sessionStorage.removeItem(sessionKey);}catch(_){}}};
  const sessions=C.sessionManager(sessionStore);
- function err(code){return new C.ErrorCode(code);}
+ const pairStore={
+  async get(name){const raw=localStorage.getItem('bettersms_'+name);return raw===null?null:JSON.parse(raw);},
+  async set(name,value){localStorage.setItem('bettersms_'+name,JSON.stringify(value));},
+  async remove(name){localStorage.removeItem('bettersms_'+name);}
+ };
+ const pairs=PM.create(pairStore);
+ function err(code){return new P.ErrorCode(code);}
  async function send(type,props={}){
   let r;try{r=await chrome.runtime.sendMessage({type,...props});}catch(_){throw err('SERVER');}
   if(!r||r.ok!==true)throw err(r&&r.code||'SERVER');return r;
  }
  const api=desktop?{
-  status:async()=>send('STATUS'),login:async(email,password)=>send('LOGIN',{email,password}),logout:async()=>send('LOGOUT'),
+  status:async()=>send('STATUS'),connect:async(value)=>send('PAIR_CONNECT',{value}),redeem:async(invite)=>send('PAIR_REDEEM',{invite}),pendingInvite:async()=> (await send('PAIR_PENDING')).invite,
+  migrate:async(email,password)=>send('PAIR_MIGRATE',{email,password}),autoMigrate:async()=> (await send('PAIR_AUTO_MIGRATE')).migrated,
+  getKey:async()=> (await send('PAIR_KEY')).key,rotate:async()=>send('PAIR_ROTATE'),disconnect:async()=>send('PAIR_DISCONNECT'),
   read:async()=> (await send('READ')).result,subjectReference:async()=> (await send('SUBJECT_REFERENCE')).result,commit:async(expected,state)=>(await send('COMMIT',{expected,state})).result,
-  sync:async(from,month)=>send('SYNC_NOW',{from,month}),auto:async(enabled)=>send('AUTO_SET',{enabled}),openSms:async()=>send('OPEN_SMS'),clearLocal:async()=>{}
+  sync:async(from,month)=>send('SYNC_NOW',{from,month}),auto:async(enabled)=>send('AUTO_SET',{enabled}),openSms:async()=>send('OPEN_SMS')
  }:{
-  status:async()=>({signedIn:!!(await sessions.peek())}),
-  login:async(email,password)=>{const s=await C.login(email,password);try{await sessions.save(s);}catch(e){try{await C.logout(s);}catch(_){}throw err('SERVER');}},
-  logout:async()=>{const old=await sessions.peek();await sessions.clear();try{await C.logout(old);return {};}catch(_){return {warning:'NETWORK'};}},
-  read:async()=>C.read(await sessions.getValid()),subjectReference:async()=>C.readSubjectReference(await sessions.getValid()),commit:async(expected,state)=>C.commit(await sessions.getValid(),expected,state),clearLocal:async()=>sessions.clear()
+  status:async()=>pairs.status(),connect:async(value)=>pairs.connect(value),redeem:async(invite)=>pairs.redeem(invite),pendingInvite:async()=>pairs.pendingInvite(),
+  migrate:async(email,password)=>{const session=await C.login(email,password);try{await pairs.enroll(session);}finally{try{await C.logout(session);}catch(_){}}},
+  autoMigrate:async()=>{const old=await sessions.peek();if(!old)return false;const session=await sessions.getValid();await pairs.enroll(session);await sessions.clear();try{await C.logout(session);}catch(_){}return true;},
+  getKey:async()=>pairs.key(),rotate:async()=>pairs.rotate(),disconnect:async()=>pairs.disconnect(),
+  read:async()=>pairs.read(),subjectReference:async()=>pairs.reference(),commit:async(expected,state)=>pairs.commit(expected,state)
  };
- const explanations={NETWORK:'未能連接雲端，沒有確認這次操作成功。請檢查網絡後再試。',LOGIN_FAILED:'未能登入，請檢查 Better.SMS 雲端帳號及密碼；不要輸入 SMS 密碼。',SESSION_EXPIRED:'雲端登入已過期，請重新登入。',SESSION_CHANGED:'登入狀態已改變，請再試。',RATE_LIMIT:'服務暫時限制請求，請稍後再試。',BAD_STATE:'雲端或擷取的資料格式不符；沒有套用。',BAD_INPUT:'輸入資料不正確。',CONFLICT:'另一部裝置剛更新了雲端。沒有覆蓋；請重新檢查最新資料後再操作。',NO_TAB:'請先開啟並登入一個 SMS 學生頁，重新載入後再試。',MULTIPLE_TABS:'找到多個 SMS 學生頁；請只保留一個，避免混淆帳號。',NO_CAPTURE:'未能完整辨識任何類別；雲端沒有更新，請核對 SMS。',SERVER:'服務暫時未能完成，請稍後再試。'};
+ const explanations={NETWORK:'無法連接，請檢查網絡後再試。',LOGIN_FAILED:'舊版雲端帳密不正確；不要輸入 SMS 密碼。',SESSION_EXPIRED:'舊版登入已過期，請重新輸入一次。',SESSION_CHANGED:'狀態已改變，請再試。',PAIR_REQUIRED:'請先連接裝置。',PAIR_INVALID:'配對已失效，請重新連接。',BAD_PAIR:'配對碼或連結不正確。',INVALID_INVITE:'開始連結已使用或過期。',ALREADY_PAIRED:'此裝置已連接。',ROTATION_PENDING:'正在恢復配對碼，請連網後再試。',STORAGE:'無法儲存裝置設定，請檢查瀏覽器儲存空間。',UNSUPPORTED:'此瀏覽器不支援安全配對。',RATE_LIMIT:'請求過多，請稍後再試。',BAD_STATE:'資料格式不符，沒有套用。',BAD_INPUT:'輸入資料不正確。',CONFLICT:'另一部裝置已更新資料；沒有覆蓋，請核對後再試。',NO_TAB:'請先開啟並登入一個 SMS 學生頁。',MULTIPLE_TABS:'請只保留一個 SMS 學生頁。',NO_CAPTURE:'資料未能完整辨識，沒有更新。',SERVER:'未能完成，請稍後再試。'};
  function explain(e){return explanations[e&&e.code]||'未能完成，請檢查資料後再試。';}
  function note(id,text,kind=''){const n=$(id);n.textContent=text;n.classList.toggle('error',kind==='error');n.classList.toggle('success',kind==='success');}
  function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;}
  let signed=false,current=null,busy=false,active='homework',calKind='quiz',calMonth='',captureRequest=null,preview=null,pendingEvent=null;
  let profileDirty=false,profileRevision=0,lastStatus='',referenceMap=null,referenceStatus='loading';
  const today=()=>D.toDateKey(new Date());
- const stateButtons=['open-homework','open-quiz','open-detention','desktop-sync','save-profile','export-data','clear-data','delete-month'];
+ const stateButtons=['open-homework','open-quiz','open-detention','desktop-sync','save-profile','export-data','import-data','clear-data','delete-month'];
  function setBusy(v){
   busy=v;document.querySelectorAll('[data-busy-disable]').forEach(n=>{n.disabled=v||(stateButtons.includes(n.id)&&!current);});
   document.querySelectorAll('.record-card input[type=checkbox]').forEach(n=>{n.disabled=v;});
   if(!v&&pendingEvent){const e=pendingEvent;pendingEvent=null;queueMicrotask(()=>void receiveCapture(e));}
  }
  function signedUI(value){signed=value;$('login-card').hidden=value;$('signed-in').hidden=!value;}
- function removePrivateUI(){for(const id of ['homework-list','reminders-list','analysis-content','calendar-content','preview-items'])$(id).replaceChildren();$('capture-preview').hidden=true;for(const id of ['global-status','capture-status','desktop-status','profile-status','profile-choice-status','profile-map-summary','subject-filter-summary'])$(id).textContent='';$('password').value='';$('show-all-subjects').checked=false;profileDirty=false;referenceMap=null;referenceStatus='loading';preview=null;captureRequest=null;pendingEvent=null;}
+ function removePrivateUI(){for(const id of ['homework-list','reminders-list','analysis-content','calendar-content','preview-items'])$(id).replaceChildren();$('capture-preview').hidden=true;for(const id of ['global-status','capture-status','desktop-status','profile-status','profile-choice-status','profile-map-summary','subject-filter-summary','pair-status'])$(id).textContent='';$('password').value='';$('pair-output').value='';$('pair-output-label').hidden=true;$('show-all-subjects').checked=false;profileDirty=false;referenceMap=null;referenceStatus='loading';preview=null;captureRequest=null;pendingEvent=null;}
  async function handleError(e,node='global-status'){
-  if(e&&e.code==='SESSION_EXPIRED'){await api.clearLocal();signedUI(false);current=null;removePrivateUI();note('login-status',explain(e),'error');}
+  if(e&&['PAIR_INVALID','PAIR_REQUIRED'].includes(e.code)&&signed){signedUI(false);current=null;removePrivateUI();note('login-status',explain(e),'error');}
   else note(node,explain(e),'error');
  }
  function formatTime(value){if(!value)return '—';try{return new Date(value).toLocaleString('zh-HK',{dateStyle:'medium',timeStyle:'short'});}catch(_){return value;}}
@@ -56,8 +65,8 @@
  }
  function mapSummary(personal){
   const count=Object.keys(personal.math).length+Object.values(personal.electives).reduce((n,m)=>n+Object.keys(m).length,0);
-  const state=referenceStatus==='ready'?'已自動載入私人老師對照，不需匯入檔案。':referenceStatus==='loading'?'正在載入私人老師對照。':'私人老師對照未能載入；請按「重新讀取雲端」重試，部分項目可能無法分組。';
-  $('profile-map-summary').textContent=state+(count?' 已保留原有個人對照，並優先使用。':'');
+  const state=referenceStatus==='ready'?'老師對照已載入。':referenceStatus==='loading'?'正在載入老師對照。':'老師對照未載入；請重新整理。';
+  $('profile-map-summary').textContent=state+(count?' 已保留個人對照。':'');
  }
  function populateProfile(){
   if(!current||profileDirty)return;
@@ -112,16 +121,14 @@
   const dateFilter=$('date-filter').value,range=D.getFilterRange(dateFilter,new Date(),$('custom-date').value),from=current.state.homework.from;
   let text='';if(dateFilter==='CUSTOM'&&!$('custom-date').value)text='請選擇指定日期。';
   else if(from&&range&&range.start&&D.toDateKey(range.start)<from)text='目前快取由 '+from+' 起，未涵蓋所選較早日期；請調整同步起始日期再同步。';
-  else if(from)text='目前保留由 '+from+' 起載入的資料；若 SMS 頁面有變動，請重新同步。';
   $('coverage-note').hidden=!text;$('coverage-note').textContent=text;
  }
  function renderRecords(){
   const allHw=classifiedRecords(current.state.homework.items),allRem=classifiedRecords(current.state.reminders.items),review=$('show-all-subjects').checked;
   const hidden=[...allHw,...allRem].filter(x=>!x.decision.visible).length;
   const hw=allHw.filter(x=>review||x.decision.visible),rem=allRem.filter(x=>review||x.decision.visible);
-  const p=current.state.profile,choice=k=>p[k]==='ALL'?'未選':(S.LABELS[p[k]]||p[k]),unresolved=[...hw,...rem].filter(x=>x.decision.warning).length;
-  const selected='目前已儲存：Math '+(p.mathGroup==='ALL'?'未選':p.mathGroup.replace('Gp','Group '))+' · X1 '+choice('x1')+' · X2 '+choice('x2')+' · X3 '+choice('x3')+'。';
-  $('subject-filter-summary').textContent=(review?'核對模式：顯示全部；原本會隱藏 '+hidden+' 項。':'按選科隱藏 '+hidden+' 項；可勾選「顯示全部」核對。')+selected+(profileDirty?' 修改尚未儲存。':'')+(unresolved?' '+unresolved+' 項資料不足或有衝突，已保留並標記。':'')+(referenceStatus==='error'?' 老師對照未能載入，請按「重新讀取雲端」重試。':'');
+  const unresolved=[...hw,...rem].filter(x=>x.decision.warning).length;
+  $('subject-filter-summary').textContent=(review?'顯示全部。':hidden?'按選科隱藏 '+hidden+' 項。':'已按選科篩選。')+(profileDirty?' 修改尚未儲存。':'')+(unresolved?' '+unresolved+' 項未能確認，已保留。':'')+(referenceStatus==='error'?' 老師對照未載入，請重新整理。':'');
   $('homework-count').textContent=String(hw.length);$('reminder-count').textContent=String(rem.length);
   list('homework-list',hw,'homework');list('reminders-list',rem,'reminders');coverage();
   const pending=hw.filter(x=>current.state.completed[x.item.id]!==true).map(x=>({...x.item,analysisWarning:!x.decision.visible?'按選科原本隱藏（核對模式）':x.decision.warning}));
@@ -131,7 +138,7 @@
  function renderCalendar(){
   $('calendar-month').value=calMonth;for(const kind of ['quiz','detention'])$('calendar-'+kind).classList.toggle('selected',calKind===kind);
   const snap=current.state.calendars[calKind][calMonth],target=$('calendar-content');target.replaceChildren();
-  $('calendar-notice').textContent=calKind==='detention'?'留堂有紀錄的解析尚未以真實非空頁驗證，請以 SMS 原頁為準；無法確認完整時不會覆蓋舊資料。':'小測按選科及月份顯示；新增者未必是授課老師，未能確定的項目會保留。';
+  $('calendar-notice').textContent=calKind==='detention'?'留堂仍在測試，請核對 SMS 原頁。':'小測按選科顯示；不確定的項目會保留。';
   if(!snap){target.append(el('div','empty','尚未同步這個月份；請在上方同步區選擇月份後讀取 SMS。'));return;}
   let events=snap.items.map(item=>({item,decision:calKind==='quiz'?S.quizDecision(item,filterProfile()):{visible:true,warning:''}})).filter(x=>x.decision.visible);
   events.sort((a,b)=>a.item.date.localeCompare(b.item.date));
@@ -158,7 +165,7 @@
  }
  function render(){
   if(!current)return;
-  $('cloud-summary').textContent=current.revision===0?'已登入；雲端尚未有真實同步資料。':'已讀取雲端 · 更新於 '+formatTime(current.updatedAt);
+  $('cloud-summary').textContent=current.revision===0?'已連接 · 尚未同步':'已連接 · 更新於 '+formatTime(current.updatedAt);
   $('revision-label').textContent=current.revision?'版本 '+current.revision:'';
   populateProfile();renderRecords();renderCalendar();
   for(const view of ['homework','reminders','analysis','calendar'])$(view+'-view').hidden=active!==view;
@@ -180,15 +187,53 @@
  $('copy-bookmark').addEventListener('click',async()=>{
   const f=$('bookmark-code');if(!f.value)return;try{await navigator.clipboard.writeText(f.value);note('bookmark-status','已複製；請在 Safari 編輯書籤並貼到網址欄。','success');}catch(_){f.focus();f.select();note('bookmark-status','請長按已選取的書籤網址並複製。');}
  });
+ let pendingInvite=null,pendingPair=null;
+ function consumeSetupFragment(){
+  if(desktop||!location.hash)return;
+  const hash=location.hash;try{
+   if(hash.startsWith('#pair=')||hash.startsWith('#invite='))history.replaceState(null,'',location.pathname+location.search);
+   else return;
+   const p=new URLSearchParams(hash.slice(1)),keys=Array.from(p.keys());
+   if(keys.length!==1)throw err('BAD_PAIR');
+   if(keys[0]==='pair')pendingPair=P.parseKey(p.get('pair'));
+   else if(keys[0]==='invite'&&P.validKey(p.get('invite')))pendingInvite=p.get('invite');
+   else throw err('BAD_PAIR');
+  }catch(_){note('login-status','連結格式不正確。','error');}
+ }
+ function showSetup(){
+  $('invite-setup').hidden=!pendingInvite;
+  if(pendingPair){$('pair-input').value=pendingPair;pendingPair=null;}
+ }
+ async function connected(message){
+  pendingInvite=null;pendingPair=null;$('invite-setup').hidden=true;$('pair-input').value='';$('email').value='';$('password').value='';
+  signedUI(true);await readCurrent();if(message)note('global-status',message,'success');
+ }
+ $('pair-form').addEventListener('submit',async e=>{
+  e.preventDefault();if(busy)return;const value=$('pair-input').value.trim();setBusy(true);
+  try{await api.connect(value);await connected('裝置已連接。');}catch(x){await handleError(x,signed?'global-status':'login-status');}finally{setBusy(false);}
+ });
+ $('start-new').addEventListener('click',async()=>{
+  if(busy||!pendingInvite)return;setBusy(true);
+  try{await api.redeem(pendingInvite);await connected('已開始使用。請在「更多設定」安全保存配對碼及備份。');}
+  catch(e){if(e&&e.code==='INVALID_INVITE'){pendingInvite=null;showSetup();}await handleError(e,signed?'global-status':'login-status');}finally{setBusy(false);}
+ });
  $('login-form').addEventListener('submit',async e=>{
   e.preventDefault();if(busy)return;const email=$('email').value.trim(),password=$('password').value;$('password').value='';setBusy(true);
-  try{await api.login(email,password);signedUI(true);try{await readCurrent();note('global-status','已登入。請先核對資料，再操作。','success');}catch(x){await handleError(x,'global-status');}}
-  catch(x){await handleError(x,'login-status');}finally{setBusy(false);}
+  try{await api.migrate(email,password);await connected('舊資料已連接。');}catch(x){await handleError(x,signed?'global-status':'login-status');}finally{setBusy(false);}
+ });
+ $('show-pair').addEventListener('click',async()=>{
+  if(busy)return;setBusy(true);try{$('pair-output').value=await api.getKey();$('pair-output-label').hidden=false;$('pair-output').select();note('pair-status','請只分享給自己的裝置。');}catch(e){await handleError(e,'pair-status');}finally{setBusy(false);}
+ });
+ $('copy-pair').addEventListener('click',async()=>{
+  if(busy)return;setBusy(true);try{const link=P.pairLink(await api.getKey());await navigator.clipboard.writeText(link);note('pair-status','連結已複製；請勿公開。','success');}catch(e){if(e&&e.code)await handleError(e,'pair-status');else note('pair-status','無法複製，請顯示配對碼後手動複製。','error');}finally{setBusy(false);}
+ });
+ $('rotate-pair').addEventListener('click',async()=>{
+  if(busy)return;if(!confirm('更換後，其他裝置和舊配對碼將失效，需要重新配對。繼續？'))return;setBusy(true);
+  try{await api.rotate();$('pair-output').value='';$('pair-output-label').hidden=true;note('pair-status','配對碼已更換；其他裝置需要重新連接。','success');}catch(e){await handleError(e,'pair-status');}finally{setBusy(false);}
  });
  $('logout-button').addEventListener('click',async()=>{
-  if(busy)return;setBusy(true);signedUI(false);current=null;removePrivateUI();
-  try{const result=await api.logout();note('login-status',result.warning?'已清除本裝置登入；網絡未確認伺服器端登出。':'已登出此裝置；其他裝置不會被主動登出。',result.warning?'error':'success');}
-  catch(_){note('login-status','本機畫面已清除；未能確認伺服器端登出。','error');}finally{setBusy(false);}
+  if(busy)return;if(!confirm('解除此裝置？雲端資料會保留。請先確保另一部裝置或安全備份可用。'))return;setBusy(true);
+  try{await api.disconnect();signedUI(false);current=null;removePrivateUI();showSetup();note('login-status','已解除此裝置；雲端資料保留。','success');}catch(e){await handleError(e,'pair-status');}finally{setBusy(false);}
  });
  $('read-button').addEventListener('click',async()=>{if(busy)return;setBusy(true);try{await readCurrent();note('global-status','已重新讀取雲端。','success');}catch(e){await handleError(e);}finally{setBusy(false);}});
  for(const k of ['math','x1','x2','x3'])$('profile-'+k).addEventListener('change',markProfileDirty);
@@ -215,6 +260,17 @@
  });
  $('export-data').addEventListener('click',()=>{
   if(!current)return;const blob=new Blob([JSON.stringify({format:'bettersms-hybrid-backup-v1',exportedAt:new Date().toISOString(),state:current.state},null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),a=el('a');a.href=u;a.download='bettersms-private-backup.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);note('global-status','已開始下載私人備份；請妥善保存。');
+ });
+ $('import-data').addEventListener('click',()=>{if(!busy&&current)$('import-file').click();});
+ $('import-file').addEventListener('change',async e=>{
+  const file=e.target.files&&e.target.files[0];e.target.value='';if(!file||busy||!current)return;
+  const expected=current.revision;
+  try{
+   if(file.size>1200000)throw err('BAD_STATE');const backup=JSON.parse(await file.text());
+   if(!backup||backup.format!=='bettersms-hybrid-backup-v1')throw err('BAD_STATE');M.validateState(backup.state);
+   if(!confirm('匯入會以備份取代目前雲端資料，並同步到其他裝置。建議先下載現有備份。繼續？'))return;
+   setBusy(true);const r=await api.commit(expected,backup.state);profileDirty=false;setCurrent(r);note('global-status','備份已匯入。','success');
+  }catch(x){if(x&&x.code==='CONFLICT')await conflictRefresh(x,'global-status');else await handleError(x&&x.code?x:err('BAD_STATE'));}finally{setBusy(false);}
  });
  $('clear-data').addEventListener('click',async()=>{
   if(busy||!current||current.revision===0)return;
@@ -287,8 +343,14 @@
   }
  });
  setInterval(()=>{if(signed&&active==='analysis')A.updateClock($('analysis-content'),new Date());},60000);
+ consumeSetupFragment();
  (async()=>{
-  setBusy(true);try{const st=await api.status();if(desktop){$('auto-sync').checked=!!st.autoEnabled;note('desktop-status',st.lastStatus||'尚未同步。');}if(st.signedIn){signedUI(true);await readCurrent();}}
-  catch(e){await handleError(e,signed?'global-status':'login-status');}finally{setBusy(false);}
+  setBusy(true);
+  try{
+   let st=await api.status();if(desktop){$('auto-sync').checked=!!st.autoEnabled;note('desktop-status',st.lastStatus||'尚未同步。');}
+   if(!st.paired){try{if(await api.autoMigrate())st=await api.status();}catch(e){note('login-status',explain(e),'error');}}
+   if(st.paired){signedUI(true);await readCurrent();}
+   else {if(!pendingInvite)pendingInvite=await api.pendingInvite();showSetup();}
+  }catch(e){await handleError(e,signed?'global-status':'login-status');showSetup();}finally{setBusy(false);}
  })();
 })();
