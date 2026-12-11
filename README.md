@@ -1,6 +1,12 @@
-# BetterSMS_1.10.1
+# Better.SMS
 
-沿用 Better.SMS 的藍灰介面，提供獨立功課與提醒、選科篩選、日期篩選、時間分析及月曆。
+**讓功課更清晰，讓每一天更有條理。**
+
+Better.SMS 是為東華三院李嘉誠中學學生而設的 Chrome／Chromium 擴充功能，將 SMS 的功課和提醒整理成更方便查看的介面，並提供選科篩選、日期篩選、時間分析及月曆。
+
+[下載最新版本](https://github.com/ltfrtx/Better.SMS/releases/latest) · [查看所有版本](https://github.com/ltfrtx/Better.SMS/releases) · [前往 SMS 功課頁](https://sms.twghlkss.edu.hk/student/records.php?feature=homework) · [前往 BetterSMS 網站](https://bettersms.pages.dev/)
+
+目前最新正式版為 **v1.10.1**。Hybrid 手機／iPad 網頁及雲端同步版本已擱置，其預發行版本只供存檔與參考，不是電腦版的後續正式版本。
 
 ## 1.10.1：選科顯示及月曆狀態
 
@@ -35,8 +41,8 @@
 
 ## 安裝與更新
 
-1. 解壓 `BetterSMS_1.10.1.zip`，在 Chrome 開啟 `chrome://extensions`。
-2. 開啟「開發人員模式」，選擇「載入未封裝項目」，選擇解壓後、內含 `manifest.json` 的 **BetterSMS** 資料夾。
+1. 到 [最新 Release](https://github.com/ltfrtx/Better.SMS/releases/latest)，下載 **Source code (zip)** 並解壓，在 Chrome 或 Chromium 開啟 `chrome://extensions`。
+2. 開啟「開發人員模式」，選擇「載入未封裝項目」，選擇解壓後、內含 `manifest.json` 的資料夾。
 3. 登入 [SMS 功課頁](https://sms.twghlkss.edu.hk/student/records.php?feature=homework)，安裝後重新載入該頁。點擊插件圖示，再按日期篩選右邊的選科小圖示，選擇 Math Group、X1、X2、X3。
 4. 在主畫面按 **月曆 Beta**，再選「留堂月曆」或「小測月曆」；可按「查看詳情」或月曆中的項目查看已取得的資料，也可按「重新載入」。按 **時間分析** 可查看功課時間。右下角設定按鈕可選「頁籤模式」或「上下分區」；上下分區模式下，「功課＋提醒」、時間分析和月曆各有頁籤。
 
