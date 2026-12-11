@@ -1,5 +1,5 @@
 /* Selective subject filtering. No private timetable/teacher mapping is embedded.
- * A user may supply their own mapping privately through the profile.
+ * The authenticated reference is held in memory; older personal maps are kept.
  */
 (function attachBetterSMSSubjectFilter(root){
  'use strict';
@@ -38,6 +38,22 @@
  function electiveBlocks(value){const found=new Set();for(const m of normal(value).matchAll(/(?:^|[^A-Z0-9])X\s*([123])(?![A-Z0-9])/g))found.add('x'+m[1]);return [...found];}
  function moduleForMathGroup(group){if(group==='Gp1')return 'M1';if(group==='Gp2')return 'M2';if(mathGroups.includes(group))return 'NONE';return 'ALL';}
  function moduleAllowed(n,choice){return choice==='ALL'||choice==='M'+n;}
+ const isObject=o=>!!o&&typeof o==='object'&&!Array.isArray(o);
+ const exactKeys=(o,ks)=>isObject(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.prototype.hasOwnProperty.call(o,k));
+ function validTeacherReference(map){
+  // The server reference must match the supplied selection table exactly.
+  // Reject missing, extra or malformed entries rather than treating them as fact.
+  if(!exactKeys(map,['math','electives'])||!exactKeys(map.math,mathGroups)||!exactKeys(map.electives,['x1','x2','x3']))return false;
+  if(!mathGroups.every(g=>typeof map.math[g]==='string'&&/^[A-Z]{2,8}$/.test(map.math[g])))return false;
+  return ['x1','x2','x3'].every(b=>exactKeys(map.electives[b],BLOCK_SUBJECTS[b])&&BLOCK_SUBJECTS[b].every(c=>typeof map.electives[b][c]==='string'&&/^[A-Z]{2,8}$/.test(map.electives[b][c])));
+ }
+ function effectiveProfile(profile,reference){
+  const old=profile.teacherMap||{math:{},electives:{x1:{},x2:{},x3:{}}},base=validTeacherReference(reference)?reference:{math:{},electives:{x1:{},x2:{},x3:{}}};
+  // Per-account overrides from previous releases remain authoritative. Neither
+  // the downloaded reference nor a merged copy is written to the cloud state.
+  const electives={};for(const b of ['x1','x2','x3'])electives[b]={...base.electives[b],...((old.electives||{})[b]||{})};
+  return {...profile,teacherMap:{math:{...base.math,...(old.math||{})},electives}};
+ }
  function mapFor(profile){return profile&&profile.teacherMap&&typeof profile.teacherMap==='object'?profile.teacherMap:{math:{},electives:{}};}
  function allPairs(profile){const maps=mapFor(profile).electives||{};const out=[];for(const b of ['x1','x2','x3'])for(const [code,teacher] of Object.entries(maps[b]||{}))if(CODES.includes(code)&&/^[A-Z]{2,8}$/.test(String(teacher)))out.push({block:b,code,teacher});return out;}
  function blockAllows(profile,block,code){
@@ -96,7 +112,7 @@
   // If a subject occurs in both an included and excluded block, do NOT guess
   // which teacher/group the item belongs to: retain it with a clear warning.
   const decisions=possible.map(allowed);if(!decisions.some(Boolean))return res(false);
-  if(decisions.some(x=>!x))return res(true,'此科跨多個 X 組，未能分辨組別；請匯入私人老師對照或核對 SMS');
+  if(decisions.some(x=>!x))return res(true,'此科跨多個 X 組，未能分辨組別；請核對 SMS 的老師或組別');
   return res(true);
  }
  function evaluate(record,profile={}){
@@ -134,6 +150,6 @@
   if(Object.keys(result.math).length!==6||['x1','x2','x3'].some(b=>!Object.keys(result.electives[b]).length))throw new Error('對照表不完整，請選擇 1.10.1 的 subject-filter.js。');
   return result;
  }
- const api={CODES,LABELS,BLOCK_SUBJECTS,mathGroups,electiveSubject,isCommonSubject,electiveBlocks,moduleForMathGroup,groupMarkers,evaluate,quizDecision,importLegacyMap};
+ const api={CODES,LABELS,BLOCK_SUBJECTS,mathGroups,electiveSubject,isCommonSubject,electiveBlocks,moduleForMathGroup,groupMarkers,evaluate,quizDecision,validTeacherReference,effectiveProfile,importLegacyMap};
  root.BSMSRealSubject=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(globalThis);

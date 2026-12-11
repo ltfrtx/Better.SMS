@@ -17,20 +17,20 @@
  }
  const api=desktop?{
   status:async()=>send('STATUS'),login:async(email,password)=>send('LOGIN',{email,password}),logout:async()=>send('LOGOUT'),
-  read:async()=> (await send('READ')).result,commit:async(expected,state)=>(await send('COMMIT',{expected,state})).result,
+  read:async()=> (await send('READ')).result,subjectReference:async()=> (await send('SUBJECT_REFERENCE')).result,commit:async(expected,state)=>(await send('COMMIT',{expected,state})).result,
   sync:async(from,month)=>send('SYNC_NOW',{from,month}),auto:async(enabled)=>send('AUTO_SET',{enabled}),openSms:async()=>send('OPEN_SMS'),clearLocal:async()=>{}
  }:{
   status:async()=>({signedIn:!!(await sessions.peek())}),
   login:async(email,password)=>{const s=await C.login(email,password);try{await sessions.save(s);}catch(e){try{await C.logout(s);}catch(_){}throw err('SERVER');}},
   logout:async()=>{const old=await sessions.peek();await sessions.clear();try{await C.logout(old);return {};}catch(_){return {warning:'NETWORK'};}},
-  read:async()=>C.read(await sessions.getValid()),commit:async(expected,state)=>C.commit(await sessions.getValid(),expected,state),clearLocal:async()=>sessions.clear()
+  read:async()=>C.read(await sessions.getValid()),subjectReference:async()=>C.readSubjectReference(await sessions.getValid()),commit:async(expected,state)=>C.commit(await sessions.getValid(),expected,state),clearLocal:async()=>sessions.clear()
  };
  const explanations={NETWORK:'未能連接雲端，沒有確認這次操作成功。請檢查網絡後再試。',LOGIN_FAILED:'未能登入，請檢查 Better.SMS 雲端帳號及密碼；不要輸入 SMS 密碼。',SESSION_EXPIRED:'雲端登入已過期，請重新登入。',SESSION_CHANGED:'登入狀態已改變，請再試。',RATE_LIMIT:'服務暫時限制請求，請稍後再試。',BAD_STATE:'雲端或擷取的資料格式不符；沒有套用。',BAD_INPUT:'輸入資料不正確。',CONFLICT:'另一部裝置剛更新了雲端。沒有覆蓋；請重新檢查最新資料後再操作。',NO_TAB:'請先開啟並登入一個 SMS 學生頁，重新載入後再試。',MULTIPLE_TABS:'找到多個 SMS 學生頁；請只保留一個，避免混淆帳號。',NO_CAPTURE:'未能完整辨識任何類別；雲端沒有更新，請核對 SMS。',SERVER:'服務暫時未能完成，請稍後再試。'};
  function explain(e){return explanations[e&&e.code]||'未能完成，請檢查資料後再試。';}
  function note(id,text,kind=''){const n=$(id);n.textContent=text;n.classList.toggle('error',kind==='error');n.classList.toggle('success',kind==='success');}
  function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n;}
  let signed=false,current=null,busy=false,active='homework',calKind='quiz',calMonth='',captureRequest=null,preview=null,pendingEvent=null;
- let profileDirty=false,profileRevision=0,draftMap=null,lastStatus='';
+ let profileDirty=false,profileRevision=0,lastStatus='',referenceMap=null,referenceStatus='loading';
  const today=()=>D.toDateKey(new Date());
  const stateButtons=['open-homework','open-quiz','open-detention','desktop-sync','save-profile','export-data','clear-data','delete-month'];
  function setBusy(v){
@@ -39,7 +39,7 @@
   if(!v&&pendingEvent){const e=pendingEvent;pendingEvent=null;queueMicrotask(()=>void receiveCapture(e));}
  }
  function signedUI(value){signed=value;$('login-card').hidden=value;$('signed-in').hidden=!value;}
- function removePrivateUI(){for(const id of ['homework-list','reminders-list','analysis-content','calendar-content','preview-items'])$(id).replaceChildren();$('capture-preview').hidden=true;for(const id of ['global-status','capture-status','desktop-status','mapping-status','profile-status','profile-choice-status','profile-map-summary','subject-filter-summary'])$(id).textContent='';$('password').value='';$('show-all-subjects').checked=false;profileDirty=false;draftMap=null;preview=null;captureRequest=null;pendingEvent=null;}
+ function removePrivateUI(){for(const id of ['homework-list','reminders-list','analysis-content','calendar-content','preview-items'])$(id).replaceChildren();$('capture-preview').hidden=true;for(const id of ['global-status','capture-status','desktop-status','profile-status','profile-choice-status','profile-map-summary','subject-filter-summary'])$(id).textContent='';$('password').value='';$('show-all-subjects').checked=false;profileDirty=false;referenceMap=null;referenceStatus='loading';preview=null;captureRequest=null;pendingEvent=null;}
  async function handleError(e,node='global-status'){
   if(e&&e.code==='SESSION_EXPIRED'){await api.clearLocal();signedUI(false);current=null;removePrivateUI();note('login-status',explain(e),'error');}
   else note(node,explain(e),'error');
@@ -54,29 +54,32 @@
   }
   n.value=Array.from(n.options).some(x=>x.value===value)?value:'ALL';
  }
- function mapSummary(map,pending=false){
-  const count=Object.keys(map.math).length+Object.values(map.electives).reduce((n,m)=>n+Object.keys(m).length,0);
-  const complete=S.mathGroups.every(g=>!!map.math[g])&&Object.entries(S.BLOCK_SUBJECTS).every(([b,codes])=>codes.every(c=>!!map.electives[b][c]));
-  let message=!count?'尚未匯入老師對照：數學分組及同科跨 X 組仍可能無法辨認。':complete?'已設定老師對照，可按老師及選科表辨認組別。':'已有部分老師對照；缺少的分組仍可能無法辨認。';
-  if(pending)message+=' 對照剛在本機讀取，按「儲存設定」後才會同步。';
-  $('profile-map-summary').textContent=message;
-  return count;
+ function mapSummary(personal){
+  const count=Object.keys(personal.math).length+Object.values(personal.electives).reduce((n,m)=>n+Object.keys(m).length,0);
+  const state=referenceStatus==='ready'?'已自動載入私人老師對照，不需匯入檔案。':referenceStatus==='loading'?'正在載入私人老師對照。':'私人老師對照未能載入；請按「重新讀取雲端」重試，部分項目可能無法分組。';
+  $('profile-map-summary').textContent=state+(count?' 已保留原有個人對照，並優先使用。':'');
  }
  function populateProfile(){
   if(!current||profileDirty)return;
   const p=current.state.profile;choose($('profile-math'),p.mathGroup);for(const k of ['x1','x2','x3'])choose($('profile-'+k),p[k]);
   const invalid=['x1','x2','x3'].filter(b=>p[b]!=='ALL'&&!S.BLOCK_SUBJECTS[b].includes(p[b]));
   $('profile-choice-status').textContent=invalid.length?invalid.map(b=>b.toUpperCase()).join('／')+' 有舊設定不在現有選科表，已保留，請自行核對。':'';
-  draftMap=M.clone(p.teacherMap);profileRevision=current.revision;
-  const count=mapSummary(draftMap);
-  note('mapping-status',count?'雲端已有 '+count+' 項老師代號對照。':'未設定私人老師代號對照。');
+  profileRevision=current.revision;mapSummary(p.teacherMap);
  }
  function setCurrent(value){
   if(!value||!Number.isSafeInteger(value.revision)||value.revision<0)throw err('BAD_STATE');
   try{M.validateState(value.state);}catch(_){throw err('BAD_STATE');}
   current=value;render();setBusy(busy);
  }
- async function readCurrent(){const result=await api.read();setCurrent(result);return result;}
+ async function readCurrent(){
+  // The reference is independent of per-account homework state and is never
+  // persisted in it. A failure cannot discard or prevent reading the state.
+  const pending=api.subjectReference().then(map=>({map}),()=>({map:null}));
+  const result=await api.read(),ref=await pending;
+  referenceMap=ref.map;referenceStatus=ref.map?'ready':'error';
+  setCurrent(result);return result;
+ }
+ function filterProfile(){return S.effectiveProfile(current.state.profile,referenceMap);}
  async function conflictRefresh(e,node){
   if(e&&e.code==='CONFLICT'){
    try{await readCurrent();}catch(readError){await handleError(readError,node);return;}
@@ -84,7 +87,7 @@
   }else await handleError(e,node);
  }
  function classifiedRecords(list){
-  const filter=$('date-filter').value,date=$('custom-date').value,p=current.state.profile;
+  const filter=$('date-filter').value,date=$('custom-date').value,p=filterProfile();
   return list.filter(item=>D.matchesDateFilter(item,filter,new Date(),date)).map(item=>({item,decision:S.evaluate(item,p)})).sort((a,b)=>a.item.dateISO.localeCompare(b.item.dateISO));
  }
  function card(record,kind){
@@ -116,7 +119,9 @@
   const allHw=classifiedRecords(current.state.homework.items),allRem=classifiedRecords(current.state.reminders.items),review=$('show-all-subjects').checked;
   const hidden=[...allHw,...allRem].filter(x=>!x.decision.visible).length;
   const hw=allHw.filter(x=>review||x.decision.visible),rem=allRem.filter(x=>review||x.decision.visible);
-  $('subject-filter-summary').textContent=review?'核對模式：顯示所有科目，功課及提醒原本合共隱藏 '+hidden+' 項。':'按選科合共隱藏 '+hidden+' 項功課及提醒；可勾選「顯示全部」核對。';
+  const p=current.state.profile,choice=k=>p[k]==='ALL'?'未選':(S.LABELS[p[k]]||p[k]),unresolved=[...hw,...rem].filter(x=>x.decision.warning).length;
+  const selected='目前已儲存：Math '+(p.mathGroup==='ALL'?'未選':p.mathGroup.replace('Gp','Group '))+' · X1 '+choice('x1')+' · X2 '+choice('x2')+' · X3 '+choice('x3')+'。';
+  $('subject-filter-summary').textContent=(review?'核對模式：顯示全部；原本會隱藏 '+hidden+' 項。':'按選科隱藏 '+hidden+' 項；可勾選「顯示全部」核對。')+selected+(profileDirty?' 修改尚未儲存。':'')+(unresolved?' '+unresolved+' 項資料不足或有衝突，已保留並標記。':'')+(referenceStatus==='error'?' 老師對照未能載入，請按「重新讀取雲端」重試。':'');
   $('homework-count').textContent=String(hw.length);$('reminder-count').textContent=String(rem.length);
   list('homework-list',hw,'homework');list('reminders-list',rem,'reminders');coverage();
   const pending=hw.filter(x=>current.state.completed[x.item.id]!==true).map(x=>({...x.item,analysisWarning:!x.decision.visible?'按選科原本隱藏（核對模式）':x.decision.warning}));
@@ -128,7 +133,7 @@
   const snap=current.state.calendars[calKind][calMonth],target=$('calendar-content');target.replaceChildren();
   $('calendar-notice').textContent=calKind==='detention'?'留堂有紀錄的解析尚未以真實非空頁驗證，請以 SMS 原頁為準；無法確認完整時不會覆蓋舊資料。':'小測按選科及月份顯示；新增者未必是授課老師，未能確定的項目會保留。';
   if(!snap){target.append(el('div','empty','尚未同步這個月份；請在上方同步區選擇月份後讀取 SMS。'));return;}
-  let events=snap.items.map(item=>({item,decision:calKind==='quiz'?S.quizDecision(item,current.state.profile):{visible:true,warning:''}})).filter(x=>x.decision.visible);
+  let events=snap.items.map(item=>({item,decision:calKind==='quiz'?S.quizDecision(item,filterProfile()):{visible:true,warning:''}})).filter(x=>x.decision.visible);
   events.sort((a,b)=>a.item.date.localeCompare(b.item.date));
   const grid=el('div','calendar-grid');grid.setAttribute('role','table');grid.setAttribute('aria-label',calMonth+' '+(calKind==='quiz'?'小測':'留堂')+'月曆');
   for(const d of ['日','一','二','三','四','五','六'])grid.append(el('div','calendar-weekday',d));
@@ -160,7 +165,7 @@
   $('list-tools').hidden=active==='calendar';$('coverage-note').hidden=active==='calendar'||!$('coverage-note').textContent;
   document.querySelectorAll('.tab').forEach(b=>{const selected=b.dataset.tab===active;b.classList.toggle('active',selected);if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
  }
- function markProfileDirty(){if(!profileDirty){profileDirty=true;profileRevision=current?current.revision:0;}note('profile-status','設定尚未儲存。');}
+ function markProfileDirty(){if(!profileDirty){profileDirty=true;profileRevision=current?current.revision:0;}note('profile-status','設定尚未儲存；目前仍按已儲存設定篩選。');if(current)renderRecords();}
  function options(){
   const math=$('profile-math');math.append(new Option('全部組別（未設定）','ALL'));for(let n=1;n<=6;n++)math.append(new Option('Group '+n,'Gp'+n));
   for(const b of ['x1','x2','x3']){const node=$('profile-'+b);node.append(new Option('全部科目（未設定）','ALL'));for(const code of S.BLOCK_SUBJECTS[b])node.append(new Option(S.LABELS[code],code));}
@@ -187,21 +192,12 @@
  });
  $('read-button').addEventListener('click',async()=>{if(busy)return;setBusy(true);try{await readCurrent();note('global-status','已重新讀取雲端。','success');}catch(e){await handleError(e);}finally{setBusy(false);}});
  for(const k of ['math','x1','x2','x3'])$('profile-'+k).addEventListener('change',markProfileDirty);
- $('legacy-map-file').addEventListener('change',async e=>{
-  const file=e.target.files&&e.target.files[0];if(!file)return;
-  try{
-   if(file.size>200000)throw Error('檔案太大；沒有上傳。');
-   const source=await file.text(),map=S.importLegacyMap(source);draftMap=map;markProfileDirty();
-   const count=mapSummary(map,true);
-   note('mapping-status','已在本機讀取 '+count+' 項對照。按「儲存設定」才會同步代號；原檔不會上傳。','success');
-  }catch(x){note('mapping-status',String(x&&x.message||'未能讀取對照表；沒有上傳。'),'error');}finally{e.target.value='';}
- });
  $('reset-profile').addEventListener('click',()=>{profileDirty=false;populateProfile();note('profile-status','已放棄未儲存修改。');});
  $('save-profile').addEventListener('click',async()=>{
   if(busy||!current)return;if(!profileDirty){note('profile-status','目前沒有未儲存修改。');return;}
   if(profileRevision!==current.revision){note('profile-status','雲端版本已改變。請按「放棄未儲存修改」並重新選擇，避免覆蓋其他裝置設定。','error');return;}
-  const next=M.clone(current.state);next.profile={...next.profile,mathGroup:$('profile-math').value,x1:$('profile-x1').value,x2:$('profile-x2').value,x3:$('profile-x3').value,teacherMap:M.clone(draftMap)};
-  setBusy(true);try{M.validateState(next);const r=await api.commit(current.revision,next);profileDirty=false;setCurrent(r);note('profile-status','選科設定已同步。','success');}catch(e){await conflictRefresh(e,'profile-status');}finally{setBusy(false);}
+  const next=M.clone(current.state);next.profile={...next.profile,mathGroup:$('profile-math').value,x1:$('profile-x1').value,x2:$('profile-x2').value,x3:$('profile-x3').value};
+  setBusy(true);try{M.validateState(next);const r=await api.commit(current.revision,next);profileDirty=false;setCurrent(r);note('profile-status','選科設定已同步。','success');$('profile-details').open=false;note('global-status','選科設定已同步並套用。','success');}catch(e){await conflictRefresh(e,'profile-status');}finally{setBusy(false);}
  });
  document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{active=b.dataset.tab;render();}));
  $('date-filter').addEventListener('change',()=>{$('custom-date-label').hidden=$('date-filter').value!=='CUSTOM';if(current)renderRecords();});
@@ -222,7 +218,7 @@
  });
  $('clear-data').addEventListener('click',async()=>{
   if(busy||!current||current.revision===0)return;
-  if(!confirm('確定清除這個雲端帳號內的功課、提醒、完成、選科、老師對照及所有已同步月曆？此操作不會改動 SMS，且不能由本程式復原。'))return;
+  if(!confirm('確定清除這個帳號的功課、提醒、完成、選科、個人老師對照及所有已同步月曆？共用老師參考對照不會被清除。此操作不會改動 SMS，且不能由本程式復原。'))return;
   setBusy(true);try{const r=await api.commit(current.revision,M.emptyState());profileDirty=false;setCurrent(r);note('global-status','已以空白狀態取代雲端資料；其他裝置重新讀取後會看到。','success');}catch(e){await conflictRefresh(e,'global-status');}finally{setBusy(false);}
  });
  function openCapture(kind){

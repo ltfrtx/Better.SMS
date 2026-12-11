@@ -1,6 +1,7 @@
 'use strict';
 // Actual MV3 package + web UI, synthetic SMS pages, same entirely mocked cloud.
 const {chromium}=require('playwright');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');const F=require('./fixtures.cjs');
+const REF=require('./synthetic-map.cjs').map();
 const root=path.resolve(__dirname,'..'),site=path.join(root,'release/site'),APP='https://bettersms-ipad-demo.vercel.app',SMS='https://sms.twghlkss.edu.hk',SB='https://vatezubbamkrilnuuxqq.supabase.co';
 const conf=JSON.parse(fs.readFileSync(path.join(root,'release/vercel-headers.json'),'utf8')),csp=conf.headers.find(x=>x.source==='/real/:path*').headers.find(x=>x.key==='Content-Security-Policy').value;
 (async()=>{
@@ -9,8 +10,8 @@ const conf=JSON.parse(fs.readFileSync(path.join(root,'release/vercel-headers.jso
  const ctx=await chromium.launchPersistentContext('',{channel:'chromium',headless:true,args:['--no-sandbox','--host-resolver-rules=MAP *.supabase.co ~NOTFOUND',`--disable-extensions-except=${stage}`,`--load-extension=${stage}`]});let mismatch=false,extra=false;const blocked=[];
  try{
   const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker'),id=new URL(worker.url()).host;
-  await worker.evaluate(()=>{
-   globalThis.__qa={row:null,commits:[],logouts:0,conflictNext:false};
+  await worker.evaluate(reference=>{
+   globalThis.__qa={row:null,commits:[],logouts:0,conflictNext:false,reference};
    globalThis.__mock=({url,body,auth})=>{
     const u=new URL(url),q=globalThis.__qa,b=body?JSON.parse(body):{};
     if(u.pathname==='/auth/v1/token'){
@@ -20,6 +21,7 @@ const conf=JSON.parse(fs.readFileSync(path.join(root,'release/vercel-headers.jso
     if(u.pathname==='/auth/v1/logout'){q.logouts++;return {status:204,data:null};}
     if(auth!=='Bearer fake-access')return {status:401,data:{}};
     if(u.pathname==='/rest/v1/bettersms_real_state_v1')return {status:200,data:q.row?[q.row]:[]};
+    if(u.pathname==='/rest/v1/bettersms_subject_reference_v1')return {status:200,data:[{revision:1,teacher_map:q.reference}]};
     if(u.pathname==='/rest/v1/rpc/bettersms_real_commit_v1'){
      const rev=q.row?q.row.revision:0;
      if(q.conflictNext){q.conflictNext=false;q.row={revision:rev+1,payload:{...q.row.payload,profile:{...q.row.payload.profile,x1:'CHEM'}},updated_at:new Date().toISOString()};return {status:400,data:{code:'P0001',message:'revision_conflict'}};}
@@ -28,7 +30,7 @@ const conf=JSON.parse(fs.readFileSync(path.join(root,'release/vercel-headers.jso
     }throw Error('Unexpected fake endpoint');
    };
    globalThis.fetch=async(url,opts)=>{const r=globalThis.__mock({url,body:opts.body,auth:opts.headers.Authorization||''});return new Response(r.status===204?null:JSON.stringify(r.data),{status:r.status,headers:{'content-type':'application/json'}});};
-  });
+  },REF);
   const handler=async route=>{
    const req=route.request(),u=new URL(req.url());
    if(u.protocol==='chrome-extension:'&&u.host===id)return route.continue();
@@ -45,6 +47,7 @@ const conf=JSON.parse(fs.readFileSync(path.join(root,'release/vercel-headers.jso
   await ctx.route('**/*',handler);
   const popup=await ctx.newPage();popup.on('dialog',d=>d.accept());await popup.goto(`chrome-extension://${id}/popup.html`);
   await popup.fill('#email','dummy@example.invalid');await popup.fill('#password','FICTIONAL-CLOUD-PASSWORD');await popup.click('#login-button');await popup.waitForSelector('#signed-in:not([hidden])');await popup.waitForSelector('#desktop-sync:not([disabled])');
+  assert.match(await popup.locator('#profile-map-summary').textContent(),/已自動載入/);assert.equal(await popup.locator('#legacy-map-file').count(),0);
   let stored=await worker.evaluate(()=>chrome.storage.session.get('realSession'));assert.equal(stored.realSession.access_token,'fake-access');assert.equal('password' in stored.realSession,false);
   await popup.fill('#from-date','2026-10-01');await popup.fill('#sync-month','2026-10');
   const [tab]=await Promise.all([ctx.waitForEvent('page'),popup.click('#desktop-open-sms')]);if(process.env.DEBUG_EXT)tab.on('console',m=>console.log('tab console',m.text()));await tab.route('**/*',handler);await tab.goto(SMS+'/student/records.php?feature=homework');await tab.waitForSelector('.student-record-content');

@@ -112,3 +112,26 @@ test('contradictory math, unknown subjects and quiz evidence are retained for re
  assert.equal(quiz.visible,true);assert.match(quiz.warning,/不一致/);
 });
 
+
+test('automatic reference strictly follows selection table, merges without changing old settings',()=>{
+ const fake=require('./synthetic-map.cjs').map();assert.equal(S.validTeacherReference(fake),true);
+ const input={mathGroup:'Gp5',x1:'PHY',x2:'TH',x3:'ICT',excludeSubjects:['fictional excluded'],teacherMap:{math:{Gp5:'QZZ'},electives:{x1:{},x2:{TH:'QZY'},x3:{}}}};
+ const copy=JSON.stringify(input),combined=S.effectiveProfile(input,fake);
+ assert.equal(combined.teacherMap.math.Gp5,'QZZ');assert.equal(combined.teacherMap.electives.x2.TH,'QZY');
+ assert.equal(combined.teacherMap.electives.x3.PHY,fake.electives.x3.PHY);
+ assert.equal(JSON.stringify(input),copy,'saved profile must not be changed or filled with reference');
+ for(const bad of [null,{}, {...fake,extra:1},{...fake,math:{...fake.math,Gp1:'!!'}},{...fake,electives:{...fake.electives,x1:{...fake.electives.x1,ICT:'QZZ'}}}])assert.equal(S.validTeacherReference(bad),false);
+ const fallback=S.effectiveProfile(input,null);assert.equal(fallback.teacherMap.electives.x3.PHY,undefined);assert.equal(fallback.teacherMap.math.Gp5,'QZZ');
+});
+
+test('fictional complete reference classifies all table options for all selection combinations',()=>{
+ const ref=require('./synthetic-map.cjs').map();let count=0;
+ for(const x1 of ['ALL',...S.BLOCK_SUBJECTS.x1])for(const x2 of ['ALL',...S.BLOCK_SUBJECTS.x2])for(const x3 of ['ALL',...S.BLOCK_SUBJECTS.x3]){
+  const profile=S.effectiveProfile({mathGroup:'Gp5',x1,x2,x3,excludeSubjects:[],teacherMap:{math:{},electives:{x1:{},x2:{},x3:{}}}},ref);
+  for(const [block,codes] of Object.entries(S.BLOCK_SUBJECTS))for(const code of codes){
+   const answer=S.evaluate({subject:S.LABELS[code],content:'Fictional task',teacher:ref.electives[block][code]},profile);
+   assert.equal(answer.visible,profile[block]==='ALL'||profile[block]===code,`reference case ${++count}: ${block} ${code}`);
+  }
+ }
+ assert.equal(count,6174);
+});

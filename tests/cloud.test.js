@@ -35,3 +35,15 @@ test('expired refresh clears local session, but network failure does not',async(
  const second=store(expired),manager2=C.sessionManager(second);global.fetch=async()=>{throw Error('offline');};
  await assert.rejects(manager2.getValid(),e=>e.code==='NETWORK');assert.deepEqual(second.peek(),expired);
 });
+
+test('automatic reference is authenticated, fixed-origin, validated and never written',async()=>{
+ const map=require('./synthetic-map.cjs').map(),calls=[];const session={access_token:'fictional-access'};
+ global.fetch=async(url,opts)=>{calls.push({url,opts});return ok([{revision:1,teacher_map:map}]);};
+ assert.deepEqual(await C.readSubjectReference(session),map);assert.equal(calls.length,1);
+ assert.match(calls[0].url,/^https:\/\/vatezubbamkrilnuuxqq\.supabase\.co\/rest\/v1\/bettersms_subject_reference_v1\?/);
+ assert.equal(calls[0].opts.method,'GET');assert.equal(calls[0].opts.headers.Authorization,'Bearer fictional-access');assert.equal(calls[0].opts.body,undefined);assert.equal(calls[0].opts.credentials,'omit');
+ await assert.rejects(C.readSubjectReference(null),e=>e.code==='SESSION_EXPIRED');assert.equal(calls.length,1);
+ for(const bad of [[],[{revision:2,teacher_map:map}],[{revision:1,teacher_map:{}}],[{revision:1,teacher_map:map},{revision:1,teacher_map:map}]]){
+  global.fetch=async()=>ok(bad);await assert.rejects(C.readSubjectReference(session),e=>e.code==='BAD_STATE');
+ }
+});

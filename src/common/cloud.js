@@ -4,11 +4,13 @@
 (function attachBetterSMSCloud(root){
  'use strict';
  const model=root.BSMSRealModel || (typeof require==='function'?require('./model.js'):null);
+ const subject=root.BSMSRealSubject || (typeof require==='function'?require('./subject-filter.js'):null);
  const ORIGIN='https://vatezubbamkrilnuuxqq.supabase.co';
  const KEY='sb_publishable_61erlRoTyZGr8auosseMPw_PfCbrsbR';
  const ROUTES=Object.freeze({
   login:'/auth/v1/token?grant_type=password',refresh:'/auth/v1/token?grant_type=refresh_token',logout:'/auth/v1/logout?scope=local',
   read:'/rest/v1/bettersms_real_state_v1?select=revision,payload,updated_at',
+  subjectReference:'/rest/v1/bettersms_subject_reference_v1?select=revision,teacher_map&revision=eq.1',
   commit:'/rest/v1/rpc/bettersms_real_commit_v1'
  });
  class ErrorCode extends Error{constructor(code){super(code);this.name='ErrorCode';this.code=code;}}
@@ -58,6 +60,12 @@
   if(!Array.isArray(d)||d.length>1)throw new ErrorCode('BAD_STATE');
   return d.length?row(d[0]):{revision:0,state:model.emptyState(),updatedAt:null};
  }
+ async function readSubjectReference(s){
+  if(!s||!s.access_token)throw new ErrorCode('SESSION_EXPIRED');
+  const d=await request('subjectReference',{token:s.access_token});
+  if(!Array.isArray(d)||d.length!==1||!d[0]||Number(d[0].revision)!==1||!subject||!subject.validTeacherReference(d[0].teacher_map))throw new ErrorCode('BAD_STATE');
+  return d[0].teacher_map;
+ }
  async function commit(s,expected,state){
   if(!s||!s.access_token)throw new ErrorCode('SESSION_EXPIRED');
   if(!Number.isSafeInteger(expected)||expected<0||expected>=Number.MAX_SAFE_INTEGER)throw new ErrorCode('BAD_INPUT');
@@ -82,6 +90,6 @@
   }
   return Object.freeze({save,clear,peek,getValid});
  }
- const api=Object.freeze({ORIGIN,login,logout,read,commit,sessionManager,ErrorCode});
+ const api=Object.freeze({ORIGIN,login,logout,read,readSubjectReference,commit,sessionManager,ErrorCode});
  root.BSMSRealCloud=api;if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(globalThis);

@@ -18,7 +18,24 @@ for(const [name,hash,size] of manifest){
 console.log('Pinned public static files verified:',manifest.length);
 '''.replace('MANIFEST',json.dumps(manifest,separators=(',',':')))
 (out/'build.cjs').write_text(script)
-conf=json.loads((root/'release/vercel-headers.json').read_text());conf.update({'buildCommand':'node build.cjs','outputDirectory':'public','framework':None})
+# Vercel may let its generated static cache header override a path-specific
+# Cache-Control for a legacy fixture. Apply the shared headers globally, then
+# layer each page's distinct CSP (and the real app's frame protection) on top.
+expected=json.loads((root/'release/vercel-headers.json').read_text())
+by_path={rule['source']:rule['headers'] for rule in expected['headers']}
+common_keys=['Referrer-Policy','X-Content-Type-Options','X-Robots-Tag','Cache-Control']
+def pick(path,keys):
+    headers=[h for h in by_path[path] if h['key'] in keys]
+    if {h['key'] for h in headers}!=set(keys):raise RuntimeError('Missing header: '+path)
+    return headers
+common=pick('/',common_keys)
+for path in by_path:
+    if pick(path,common_keys)!=common:raise RuntimeError('Inconsistent shared headers: '+path)
+headers=[{'source':'/:path*','headers':common}]
+for path in ['/','/index.html','/mock-sms.html','/hybrid.html','/hybrid-fixture.html']:
+    headers.append({'source':path,'headers':pick(path,['Content-Security-Policy'])})
+headers.append({'source':'/real/:path*','headers':pick('/real/:path*',['Content-Security-Policy','X-Frame-Options'])})
+conf={'headers':headers,'buildCommand':'node build.cjs','outputDirectory':'public','installCommand':'','framework':None}
 (out/'vercel.json').write_text(json.dumps(conf,ensure_ascii=True,separators=(',',':')))
 subprocess.run(['node','build.cjs'],cwd=out,check=True)
 print('Self-contained candidate:',out,'; nothing deployed.')

@@ -1,6 +1,6 @@
 /* Independent MV3 companion. SMS credentials are never requested or stored. */
 'use strict';
-importScripts('model.js','cloud.js');
+importScripts('subject-filter.js','model.js','cloud.js');
 const model=globalThis.BSMSRealModel,cloud=globalThis.BSMSRealCloud;
 const ALARM='bettersms_real_hourly_v1',SMS='https://sms.twghlkss.edu.hk';
 const store={async get(){return (await chrome.storage.session.get('realSession')).realSession||null;},async set(s){await chrome.storage.session.set({realSession:s});},async remove(){await chrome.storage.session.remove('realSession');}};
@@ -64,6 +64,7 @@ async function handle(m){
   case 'LOGIN':{const s=await cloud.login(m.email,m.password);try{await sessions.save(s);}catch(e){try{await cloud.logout(s);}catch(_){}throw e;}await statusText('已登入 Better.SMS 雲端帳號。');return {ok:true};}
   case 'LOGOUT':{const old=await sessions.peek();await sessions.clear();await chrome.storage.local.set({realAutoEnabled:false});await ensureAlarm();try{await cloud.logout(old);await statusText('此裝置已登出，定時同步已關閉。');return {ok:true};}catch(_){await statusText('本機已登出；網絡未確認伺服器端登出。');return {ok:true,warning:'NETWORK'};}}
   case 'READ':return {ok:true,result:await cloud.read(await sessions.getValid())};
+  case 'SUBJECT_REFERENCE':return {ok:true,result:await cloud.readSubjectReference(await sessions.getValid())};
   case 'COMMIT':return {ok:true,result:await cloud.commit(await sessions.getValid(),m.expected,m.state)};
   case 'SYNC_NOW':return sync('desktop_manual',m.from,m.month);
   case 'AUTO_SET':{

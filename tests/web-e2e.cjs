@@ -2,7 +2,7 @@
 // Real application code, fictional school HTML and fully mocked cloud.
 // Does not contact the school or Supabase.
 const {chromium,webkit}=require('playwright');const assert=require('node:assert/strict');const fs=require('node:fs');const path=require('node:path');
-const M=require('../src/common/model.js');const F=require('./fixtures.cjs');
+const M=require('../src/common/model.js');const F=require('./fixtures.cjs'),REF=require('./synthetic-map.cjs').map();
 const root=path.resolve(__dirname,'..'),site=path.join(root,'release/site');
 const APP='https://bettersms-ipad-demo.vercel.app',ALIAS='https://bettersms-ipad-demo-ltf306s-projects.vercel.app',SMS='https://sms.twghlkss.edu.hk',SB='https://vatezubbamkrilnuuxqq.supabase.co';
 const config=JSON.parse(fs.readFileSync(path.join(root,'release/vercel-headers.json'),'utf8'));
@@ -34,6 +34,7 @@ function fakeBackend(){
    }else if(u.pathname==='/auth/v1/logout'){return r.fulfill({status:204,headers:jsonHeaders,body:''});}
    else if(!['a','b'].includes(account)){status=401;data={};}
    else if(u.pathname==='/rest/v1/bettersms_real_state_v1')data=rows.has(account)?[rows.get(account)]:[];
+   else if(u.pathname==='/rest/v1/bettersms_subject_reference_v1')data=[{revision:1,teacher_map:REF}];
    else if(u.pathname==='/rest/v1/rpc/bettersms_real_commit_v1'){
     M.validateState(input.p_payload);const prev=rows.get(account),rev=prev?prev.revision:0;
     if(input.p_expected_revision!==rev){status=400;data={code:'P0001',message:'revision_conflict'};}
@@ -71,6 +72,7 @@ async function one(engine,origin){
   assert.match(await page.locator('#preview-items').textContent(),/Fictional task one/);
   await page.click('#confirm-capture');await page.locator('#revision-label').filter({hasText:'版本 1'}).waitFor();
   assert.equal(await page.locator('#homework-list .record-card').count(),6);assert.equal(await page.locator('#reminder-count').innerText(),'3');
+  const parsed=backend.rows.get('a').payload.homework.items.find(x=>x.subject==='Physics');assert.equal(parsed.teacher,'ABC');assert.equal(parsed.time,'30 分鐘');
   assert.doesNotMatch(JSON.stringify(backend.writes),/HTML_PRIVATE_MARKER_NOT_A_RECORD|FICTIONAL-CLOUD-PASSWORD/);
   assert.equal(await page.locator('#homework-list img').count(),0,'SMS text must be rendered as text');await child.close();
   await page.locator('#homework-list input[type=checkbox]').first().check();await page.locator('#revision-label').filter({hasText:'版本 2'}).waitFor();
@@ -85,14 +87,14 @@ async function one(engine,origin){
   // Real CAS conflict: change cloud after opening, then confirm older preview.
   const stale=await openAndCapture(page,ctx,'homework',code);await page.waitForSelector('#capture-preview:not([hidden])');const prior=backend.rows.get('a'),changed=JSON.parse(JSON.stringify(prior));changed.revision++;changed.payload.profile.x1='CHEM';backend.rows.set('a',changed);
   await page.click('#confirm-capture');await page.locator('#capture-status').filter({hasText:'沒有覆蓋'}).waitFor();assert.equal(backend.rows.get('a').revision,5);assert.equal(backend.rows.get('a').payload.profile.x1,'CHEM');await stale.close();
-  // Import fictional 1.10.1-looking map; the entire source never leaves device.
-  await page.locator('#profile-details > summary').click();await page.locator('.mapping > summary').click();
-  const source="const MATH = { Gp1:'AAA',Gp2:'BBB',Gp3:'CCC',Gp4:'DDD',Gp5:'EEE',Gp6:'FFF' };\nconst ELECTIVES = {\n x1:{PHY:'ABC'}, x2:{BIO:'GHI'}, x3:{ECON:'MNO'}\n };\nSYNTHETIC_FILE_PRIVATE_MARKER";
-  await page.locator('#legacy-map-file').setInputFiles({name:'subject-filter.js',mimeType:'text/javascript',buffer:Buffer.from(source)});await page.locator('#mapping-status').filter({hasText:'9 項'}).waitFor();
-  await page.click('#save-profile');await page.locator('#revision-label').filter({hasText:'版本 6'}).waitFor();assert.equal(backend.rows.get('a').payload.profile.teacherMap.math.Gp1,'AAA');assert.doesNotMatch(JSON.stringify(backend.writes),/SYNTHETIC_FILE_PRIVATE_MARKER/);
+  // Reference arrives automatically; saving one choice preserves prior state.
+  await page.locator('#profile-details > summary').click();assert.match(await page.locator('#profile-map-summary').innerText(),/已自動載入/);
+  assert.equal(await page.locator('#legacy-map-file').count(),0);const oldMap=M.clone(backend.rows.get('a').payload.profile.teacherMap);
+  await page.selectOption('#profile-math','Gp5');await page.click('#save-profile');await page.locator('#revision-label').filter({hasText:'版本 6'}).waitFor();
+  assert.equal(backend.rows.get('a').payload.profile.mathGroup,'Gp5');assert.deepEqual(backend.rows.get('a').payload.profile.teacherMap,oldMap);assert.equal(await page.locator('#profile-details').evaluate(e=>e.open),false);
   // Independent account sees no row and cannot see user A's data.
   const other=await ctx.newPage();await other.goto(origin+'/real/index.html');await login(other,'b@example.invalid');assert.match(await other.locator('#cloud-summary').innerText(),/尚未/);assert.equal(await other.locator('#homework-list .record-card').count(),0);
-  assert.deepEqual(errors,[]);console.log(engine.name(),new URL(origin).host,'fictional bookmark preview, no raw HTML, records, marks, date, analysis, calendars, rejection, CAS, map import & isolation: PASS');
+  assert.deepEqual(errors,[]);console.log(engine.name(),new URL(origin).host,'fictional bookmark preview, no raw HTML, records, marks, date, analysis, calendars, rejection, CAS, auto reference & isolation: PASS');
  }finally{await ctx.close();await browser.close();}
 }
 (async()=>{for(const engine of process.env.ONLY_CHROMIUM?[chromium]:process.env.ONLY_WEBKIT?[webkit]:[chromium,webkit])for(const origin of [APP,ALIAS])await one(engine,origin);})().catch(e=>{console.error(e);process.exit(1);});

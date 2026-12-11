@@ -5,6 +5,7 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const REF=require('./synthetic-map.cjs').map();
 const root=path.resolve(__dirname,'..');
 (async()=>{
  const stage=fs.mkdtempSync(path.join(os.tmpdir(),'bsms-action-'));
@@ -18,7 +19,7 @@ const root=path.resolve(__dirname,'..');
   const page=await ctx.newPage();await page.bringToFront();
   const cdp=await ctx.newCDPSession(page);await cdp.send('Target.setDiscoverTargets',{discover:true});
   const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
-  await worker.evaluate(async()=>{
+  await worker.evaluate(async reference=>{
    const M=globalThis.BSMSRealModel;
    const cap=await M.normalizeCapture('homework',{
     sourceStartDate:'2026-10-01',
@@ -36,6 +37,7 @@ const root=path.resolve(__dirname,'..');
      const body=JSON.parse(options.body);if(body.email!=='fictional@example.invalid'||body.password!=='FICTIONAL-CLOUD-PASSWORD')return new Response('{}',{status:400});
      data={access_token:'fake-access',refresh_token:'fake-refresh',expires_in:3600};
     }else if(p==='/rest/v1/bettersms_real_state_v1')data=[globalThis.__qaRow];
+    else if(p==='/rest/v1/bettersms_subject_reference_v1')data=[{revision:1,teacher_map:reference}];
     else if(p==='/rest/v1/rpc/bettersms_real_commit_v1'){
      const body=JSON.parse(options.body);if(body.p_expected_revision!==globalThis.__qaRow.revision)return new Response(JSON.stringify({code:'P0001',message:'revision_conflict'}),{status:400});
      globalThis.__qaRow={revision:body.p_expected_revision+1,payload:body.p_payload,updated_at:'2026-10-29T12:01:00Z'};data=[globalThis.__qaRow];
@@ -43,7 +45,7 @@ const root=path.resolve(__dirname,'..');
     else throw Error('Unexpected route');
     return new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
    };
-  });
+  },REF);
   await worker.evaluate(()=>chrome.action.openPopup());
   const popupURL=worker.url().replace('background.js','popup.html');
   let info;for(let i=0;i<40;i++){
