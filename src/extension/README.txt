@@ -1,5 +1,8 @@
-Better.SMS Hybrid 2.0.0 — 獨立 Chrome 插件
+Better.SMS Hybrid 2.0.1 — 獨立 Chrome 插件（修正彈窗比例）
 
+更新 2.0.0：先備份原 Hybrid 插件資料夾，把本 ZIP 內容解壓並覆蓋同一個 Hybrid 資料夾（不要多套一層），再到 chrome://extensions 在 Better.SMS Hybrid 按重新載入。保留原有資料夾路徑可沿用同一插件 ID 及本機設定；重新載入後須重新登入雲端，並檢查定時同步設定。請勿移除插件，或覆蓋／刪除原 Better.SMS 1.10.1。
+
+全新安裝：
 1. 解壓至新資料夾，不要覆蓋原有 Better.SMS 1.10.1。
 2. Chrome → chrome://extensions → 開啟開發人員模式 → 載入未封裝項目，選此資料夾。
 3. 登入 SMS，保留且重新載入一個 SMS 學生分頁；不要向 Better.SMS 輸入 SMS 密碼或 Cookie。

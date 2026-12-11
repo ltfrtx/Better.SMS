@@ -48,12 +48,17 @@ for name in ['index.html','app.css','app.js']:shutil.copy2(S/'web'/name,SITE/'re
 shutil.copy2(R/'LICENSE',SITE/'real'/'LICENSE.txt')
 # Extension is separate, with its own storage and permissions. It does not
 # contain the original private teacher mapping or the web bookmark payload.
-for name in ['manifest.json','background.js','content.js','README.txt']:shutil.copy2(S/'extension'/name,EXT/name)
+for name in ['manifest.json','background.js','content.js','popup.css','popup-fit.js','README.txt']:shutil.copy2(S/'extension'/name,EXT/name)
 for name in web_common:shutil.copy2(S/'common'/name,EXT/name)
 for name in ['app.css','app.js']:shutil.copy2(S/'web'/name,EXT/name)
 html=(S/'web'/'index.html').read_text(encoding='utf-8')
 needle='<script defer src="bookmark-data.js"></script>\n';assert html.count(needle)==1
-(EXT/'popup.html').write_text(html.replace(needle,''),encoding='utf-8')
+root='<html lang="zh-Hant">';assert html.count(root)==1
+css='<link rel="stylesheet" href="app.css">\n';assert html.count(css)==1
+# Unlike the ordinary web page, mark the extension root before CSS loads so
+# Chrome can measure a fixed action-popup width on its first sizing pass.
+html=html.replace(needle,'').replace(root,'<html lang="zh-Hant" class="extension">').replace(css,css+'<link rel="stylesheet" href="popup.css">\n<script defer src="popup-fit.js"></script>\n')
+(EXT/'popup.html').write_text(html,encoding='utf-8')
 for name in ['icon16.png','icon48.png','icon128.png']:shutil.copy2(A/'icons'/name,EXT/name)
 shutil.copy2(R/'LICENSE',EXT/'LICENSE.txt')
 files=sorted(p for p in EXT.iterdir() if p.is_file())

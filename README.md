@@ -1,6 +1,6 @@
-# Better.SMS Hybrid 2.0.0 — 可讀程式碼
+# Better.SMS Hybrid 2.0.1 — 可讀程式碼
 
-此版本是與 1.10.1 並存的獨立 iPad 網頁／Safari 書籤和 Chrome MV3 插件。舊版不會被覆蓋。這個可公開源碼包只包含程式、虛構測試資料、既有虛構頁及授權；不包含真實 SMS 頁面原始碼、使用者資料、私人老師對照、密碼或 Cookie。
+此版本是與 1.10.1 並存的獨立 iPad 網頁／Safari 書籤和 Chrome MV3 插件。2.0.1 只調整 Chrome 插件的彈窗尺寸與小螢幕排版，不改變 iPad 網頁或雲端資料格式。舊版不會被覆蓋。這個可公開源碼包只包含程式、虛構測試資料、既有虛構頁及授權；不包含真實 SMS 頁面原始碼、使用者資料、私人老師對照、密碼或 Cookie。
 
 ## 建置及測試
 
@@ -13,7 +13,9 @@ npm test
 npm run check
 ```
 
-`release/site/real/index.html` 為正式網頁，`release/site/real-extension.zip` 為獨立插件。`release/site` 亦以固定 SHA-256 保留既有虛構頁。建置不會上傳或部署。若另行安裝 Playwright 瀏覽器，可執行 `node tests/web-e2e.cjs` 及 `node tests/extension-e2e.cjs`；其學校頁面與雲端均完全模擬，不會連接真實 SMS。SQL 本機測試使用 PGlite，依序執行 `001`／`003` migration；`002`／`004` 僅以虛構帳號測試並回滾。不要在已有資料的專案重複執行建表 migration。
+`release/site/real/index.html` 為正式網頁，`release/site/real-extension.zip` 為獨立插件。`release/site` 亦以固定 SHA-256 保留既有虛構頁。建置不會上傳或部署。若另行安裝 Playwright 瀏覽器，可執行 `node tests/web-e2e.cjs` 及 `node tests/extension-e2e.cjs`；其學校頁面與雲端均完全模擬，不會連接真實 SMS。
+
+`tests/popup-action-e2e.cjs` 在有圖形顯示的 Chromium 中透過 `chrome.action.openPopup()` 測試真正插件彈窗及不同螢幕大小；Linux 無顯示環境可用 `xvfb-run -a -s '-screen 0 1280x900x24' node tests/popup-action-e2e.cjs`，以 `POPUP_SCALE=2` 測試縮放。`tests/extension-update-e2e.cjs` 測試同一資料夾重新載入後保留插件 ID 和本機資料；環境變數 `OLD_HYBRID_ZIP` 可指向先前的 Hybrid 2.0.0 插件 ZIP 以測試真實升級（需要 `unzip`）。以上皆使用虛構資料。SQL 本機測試使用 PGlite，依序執行 `001`／`003` migration；`002`／`004` 僅以虛構帳號測試並回滾。不要在已有資料的專案重複執行建表 migration。
 
 `tools/verify_online.py` 是正式上線後比對公開網址及本機輸出 bytes、標頭與 MIME 的唯讀檢查。`tools/privacy_scan.py` 可對檔案及巢狀 ZIP 作啟發式檢查；若需要比對原版私人老師代號，只應以 `--legacy-map` 在自己的裝置提供原始 `subject-filter.js` 路徑，不會列印代號。掃描不能保證找出所有可能的私人資料。
 
@@ -25,7 +27,7 @@ npm run check
 - iPad 書籤在用戶親自開啟的指定 SMS 頁解析資料，需回到 Better.SMS 預覽及確認才會上傳。插件需一個已登入的 SMS 學生頁；每小時同步需用戶自行啟用。兩者不要求 SMS 密碼、Cookie 或 session，也不傳私人頁面原始碼。
 - 功課、提醒、完成狀態、選科／老師對照及所選月份的小測／留堂會同步至現有 Supabase 專案。以 HTTPS、登入及 RLS 隔離帳號，**並非端對端加密**；專案管理員可能讀取資料。雲端表與先前虛構資料表獨立。
 - 為免公開私人老師代號，程式不內置原版對照；用戶可在裝置上選擇 1.10.1 的 `subject-filter.js`，只抽取結構化對照並在確認儲存後同步。原檔不會上傳。未設定或不能確定的項目會保留並提示。
-- 新插件為獨立安裝，原版的本機完成勾選及選科不會自動搬入；須重新設定／勾選。原版本機資料不受修改。
+- 新插件為獨立安裝，原版的本機完成勾選及選科不會自動搬入；須重新設定／勾選。原版本機資料不受修改。若從 Hybrid 2.0.0 更新，先備份後把新 ZIP 內容覆蓋同一個 Hybrid 資料夾，然後在 `chrome://extensions` 重新載入；不要移除插件或覆蓋 1.10.1。重新載入後須重新登入，並檢查定時同步設定。
 - 留堂有紀錄的解析尚未以真實非空頁驗證；數量不符或無法辨識時不覆蓋該月份的舊資料。所有資料請對照 SMS；iPad 實際書籤、SMS CSP、學校政策及長時間／休眠排程仍需實機驗證。
 - 使用的公開 Supabase publishable key 不是服務端 secret；所有寫入走 RLS 隔離的 revision CAS RPC。衝突會拒絕而非悄悄覆蓋。清除是用空狀態覆寫並保留版本號，不代表立即清除服務商備份或日誌。
 
