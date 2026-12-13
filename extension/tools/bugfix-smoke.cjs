@@ -133,13 +133,13 @@ async function main() {
     const app = await start({width:800,height:600}), {page,context} = app;
     try {
         const manifest = await page.evaluate(() => chrome.runtime.getManifest());
-        assert.equal(manifest.version,'1.18.0');assert.equal(manifest.version_name,'BetterSMS 1.18');
+        assert.equal(manifest.version,'1.18.1');assert.equal(manifest.version_name,'BetterSMS 1.18.1');
         const title = page.locator('#brand-title');
         assert.equal(await title.textContent(),'Better.SMS');assert.equal(await title.getAttribute('title'),null);
-        assert.equal(await page.getByRole('heading',{name:'BetterSMS 1.18',exact:true}).count(),1);
+        assert.equal(await page.getByRole('heading',{name:'BetterSMS 1.18.1',exact:true}).count(),1);
         assert.equal(await page.locator('.author').count(),0);
         const tip=page.locator('#brand-version-info');assert.equal(await tip.isHidden(),true);
-        await title.hover();await tip.waitFor({state:'visible'});assert.equal(await tip.textContent(),'BetterSMS 1.18');
+        await title.hover();await tip.waitFor({state:'visible'});assert.equal(await tip.textContent(),'BetterSMS 1.18.1');
         await screenshot(page,'fictional-version-tooltip.png');
         await page.mouse.move(790,590);await tip.waitFor({state:'hidden'});
         // Keyboard focus, Enter, Escape and hover-only Escape must all work;
@@ -323,7 +323,7 @@ async function fallback() {
         const title=page.locator('#brand-title'),tip=page.locator('#brand-version-info');
         assert.equal(await page.locator('#brand-title-group').evaluate(el=>el.classList.contains('is-fallback')),true);
         assert.equal(await tip.isHidden(),true);await title.hover();await tip.waitFor({state:'visible'});
-        assert.equal(await tip.textContent(),'BetterSMS 1.18');
+        assert.equal(await tip.textContent(),'BetterSMS 1.18.1');
         await page.mouse.move(790,590);await tip.waitFor({state:'hidden'});
         await title.focus();await tip.waitFor({state:'visible'});await page.locator('#refresh').focus();await tip.waitFor({state:'hidden'});
         const trigger=page.locator('#sync-info-button'),details=page.locator('#sync-details');
@@ -348,6 +348,6 @@ async function fallbackTiny() {
     } finally {await context.close();}
 }
 (async () => {
-    try { await main();await tiny();await fallback();await fallbackTiny();console.log('ALL 1.17 REGRESSION CHECKS PASSED ON 1.18'); }
+    try { await main();await tiny();await fallback();await fallbackTiny();console.log('ALL 1.17 REGRESSION CHECKS PASSED ON 1.18.1'); }
     finally { fs.rmSync(scratch,{recursive:true,force:true}); }
 })().catch(error => { console.error('BUGFIX CHECK FAILED:',error.stack || error.message);process.exitCode=1; });
