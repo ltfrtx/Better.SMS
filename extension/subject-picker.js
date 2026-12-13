@@ -281,7 +281,7 @@
             () => doc.removeEventListener('pointerdown', onOutside, true), () => doc.removeEventListener('focusin', onFocus, true),
             () => root.removeEventListener('resize', position), () => doc.removeEventListener('scroll', position, true));
         try {
-            const profile = doc.getElementById('quick-filter-panel');
+            const profile = doc.getElementById('profile-menu');
             if (profile) {
                 ambient = doc.createElement('div'); ambient.className = 'subject-ambient';
                 ambient.setAttribute('aria-hidden', 'true');

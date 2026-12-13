@@ -12,10 +12,10 @@ function setup(){
         ['BAFS','BAFS'],['TH','THS'],['ECON','Economics'],['VA','Visual Arts']];
     const choices=subjects.map(([value,label])=>`<option value="${value}">${label}</option>`).join('');
     const math=Array.from({length:6},(_,i)=>`<option value="Gp${i+1}">Group ${i+1}</option>`).join('');
-    const dom=new JSDOM(`<!doctype html><div id="quick-filter-panel"><div id="profile-menu" class="profile-content">
+    const dom=new JSDOM(`<!doctype html><div id="profile-menu" class="profile-content">
         <label for="profile-math">Math Group</label><select id="profile-math"><option value="ALL">全部組別（未設定）</option>${math}</select>
         ${['x1','x2','x3'].map(id=>`<label for="profile-${id}">${id.toUpperCase()}</label><select id="profile-${id}">${choices}</select>`).join('')}
-        </div></div><label for="motion-style">效果</label><select id="motion-style"><option value="glass">玻璃</option><option value="off">關閉</option></select>`,
+        </div><label for="motion-style">效果</label><select id="motion-style"><option value="glass">玻璃</option><option value="off">關閉</option></select>`,
         {runScripts:'outside-only',pretendToBeVisual:true});
     const w=dom.window,d=w.document;
     w.HTMLElement.prototype.getClientRects=function(){return this.hidden?[]:[{left:10,top:10,width:150,height:30}];};
@@ -89,7 +89,7 @@ test('motion-style dropdown is not affected by subject styling or selection',()=
 });
 
 test('a partial initialization error removes ambient layers and restores native select controls',()=>{
-    const dom=new JSDOM('<div id="quick-filter-panel"><div id="profile-menu"><label for="profile-x1">X1</label><select id="profile-x1"><option>ALL</option></select></div></div>',{runScripts:'outside-only'});
+    const dom=new JSDOM('<div id="profile-menu"><label for="profile-x1">X1</label><select id="profile-x1"><option>ALL</option></select></div>',{runScripts:'outside-only'});
     const w=dom.window,d=w.document;w.eval(source);d.querySelector('#profile-x1').insertAdjacentElement=()=>{throw new Error('test failure');};
     assert.throws(()=>w.BetterSMSSubjectPicker.create(),/test failure/);assert.equal(d.querySelector('.subject-ambient'),null);
     assert.equal(d.querySelector('#profile-x1').hidden,false);assert.ok(d.querySelector('label[for="profile-x1"]'));
