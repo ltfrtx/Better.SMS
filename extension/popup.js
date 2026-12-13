@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.17.0';
+    const VERSION = '1.17.1';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -67,6 +67,22 @@
     let datePicker = null;
     let subjectPicker = null;
     let globalMotion = null;
+    let headerResizeObserver = null;
+
+    function trackHeaderSize() {
+        const header = document.querySelector('.header');
+        if (!header) return;
+        const update = () => {
+            const height = header.offsetHeight;
+            if (height > 0) document.documentElement.style.setProperty('--sticky-header-height', `${height}px`);
+        };
+        update();
+        if (typeof ResizeObserver === 'function') {
+            headerResizeObserver = new ResizeObserver(update);
+            headerResizeObserver.observe(header);
+        }
+        window.addEventListener('resize', update);
+    }
 
     function normalizeState(input) {
         const value = { ...DEFAULT_STATE, ...(input || {}) };
@@ -251,6 +267,32 @@
         });
     }
 
+    function renderHeader(hw = visibleRecords(homework), rem = visibleRecords(reminders)) {
+        const pendingCount = hw.filter(({ item }) => !completed[uniqueId(item, 'homework')]).length;
+        let page, count, detail;
+        if (state.activeTab === 'calendar') {
+            const info = calendarUI ? calendarUI.headerSummary() : { kind:'detention', count:null };
+            page = `月曆・${info.kind === 'quiz' ? '小測' : '留堂'}`;
+            count = info.count;
+            detail = count === null ? '月曆尚未載入或資料不完整，無法確認數量' : `目前月份可辨識紀錄 ${count} 項`;
+        } else if (state.activeTab === 'analysis') {
+            page = '時間分析'; count = pendingCount; detail = `目前篩選內未完成功課 ${count} 項`;
+        } else if (state.activeTab === 'reminders') {
+            page = '提醒'; count = rem.length; detail = `目前篩選內提醒 ${count} 項`;
+        } else if (state.viewMode === 'stacked') {
+            page = '功課＋提醒'; count = hw.length + rem.length; detail = `目前篩選內功課及提醒合共 ${count} 項`;
+        } else {
+            page = '功課'; count = hw.length; detail = `目前篩選內功課 ${count} 項`;
+        }
+        const pageNode = $('breadcrumb-page'), countNode = $('total-count');
+        const countText = count === null ? '--' : `${count} 項`;
+        if (pageNode.textContent !== page) pageNode.textContent = page;
+        if (countNode.textContent !== countText) countNode.textContent = countText;
+        countNode.dataset.known = String(count !== null);
+        countNode.setAttribute('aria-label', detail);
+        $('header-breadcrumb').setAttribute('aria-label', `BetterSMS，${page}，${detail}`);
+    }
+
     function renderRecords() {
         const hw = visibleRecords(homework);
         const rem = visibleRecords(reminders);
@@ -260,8 +302,7 @@
         $('tab-reminders-count').textContent = String(rem.length);
         $('homework-section-count').textContent = `${hw.length} 項`;
         $('reminders-section-count').textContent = `${rem.length} 項`;
-        const pendingCount = hw.filter(({ item }) => !completed[uniqueId(item, 'homework')]).length;
-        $('total-count').textContent = state.activeTab === 'calendar' ? '月曆' : `${state.activeTab === 'analysis' ? pendingCount : state.viewMode === 'stacked' ? hw.length + rem.length : state.activeTab === 'homework' ? hw.length : rem.length} 項`;
+        renderHeader(hw, rem);
         renderLayout();
         renderAnalysis();
     }
@@ -892,6 +933,7 @@
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
+        trackHeaderSize();
         // If enhancement is unsupported, keep the original native fields
         // and continue loading the user's settings and saved records.
         try { if (globalThis.BetterSMSDatePicker) datePicker = globalThis.BetterSMSDatePicker.create(); } catch (_error) { datePicker = null; }
@@ -899,15 +941,28 @@
         try { if (globalThis.BetterSMSGlobalMotion) globalMotion = globalThis.BetterSMSGlobalMotion.create(); } catch (_error) { globalMotion = null; }
         try {
             if (!globalThis.BetterSMSCompactPopover) throw new Error('Popover unavailable');
+            globalThis.BetterSMSCompactPopover.attach($('brand-title-group'), $('brand-title'), $('brand-version-info'));
+        } catch (_error) {
+            // CSS hover/focus fallback still exposes the version without a
+            // delayed browser-native tooltip when the enhancement is missing.
+            $('brand-version-info').hidden = false;
+            $('brand-title-group').classList.add('is-fallback');
+            $('brand-title').removeAttribute('aria-expanded');
+        }
+        try {
+            if (!globalThis.BetterSMSCompactPopover) throw new Error('Popover unavailable');
             globalThis.BetterSMSCompactPopover.attach($('sync-info-anchor'), $('sync-info-button'), $('sync-details'));
         } catch (_error) {
-            // Safe fallback: keep the existing status and details visible.
-            $('sync-info-button').disabled = true;
+            // CSS hover/focus keeps the existing details accessible without
+            // making a tall sticky header or disabling the keyboard trigger.
+            $('sync-details').hidden = false;
+            $('sync-info-button').removeAttribute('aria-expanded');
+            $('sync-info-button').setAttribute('aria-describedby', 'sync-details');
             $('sync-info-anchor').classList.add('is-fallback');
         }
         if (globalThis.BetterSMSCalendarUI) {
             calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab,
-                onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); } });
+                onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); renderHeader(); } });
             calendarUI.bind();
         }
         if (globalThis.BetterSMSGlassNavigation) {

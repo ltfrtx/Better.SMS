@@ -45,7 +45,8 @@ async function launch(extension, viewport={width:800,height:600}, fixtureType='d
     const dir=path.join(scratch,`profile-${++contextNumber}`);
     const context=await chromium.launchPersistentContext(dir,{headless:false,viewport,locale:'zh-HK',timezoneId:'Asia/Hong_Kong',
         args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`,'--no-sandbox',
-            '--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+            '--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND',
+            ...(process.env.BETTERSMS_DEVICE_SCALE?[`--force-device-scale-factor=${process.env.BETTERSMS_DEVICE_SCALE}`]:[])]});
     await context.route('**/*',async route=>{
         const url=route.request().url();
         if (url.startsWith('chrome-extension:') || url.startsWith('data:')) return route.continue();
@@ -440,6 +441,42 @@ async function nativePopupProbe(context,worker,regularPage,id) {
         });
         await cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id:current,method,params})});return response;
     }
+    async function pressAt(point) {
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y,button:'none'});
+        await command('Input.dispatchMouseEvent',{type:'mousePressed',x:point.x,y:point.y,button:'left',clickCount:1});
+        await command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x,y:point.y,button:'left',clickCount:1});
+    }
+    async function sweepTabs(label) {
+        const prepared=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {
+            document.body.scrollTop=0;const spacer=document.createElement('div');spacer.id='fictional-native-header-spacer';
+            spacer.style.height='1500px';document.body.append(spacer);return {width:innerWidth,height:innerHeight};})()`});
+        assert.ok(!prepared.exceptionDetails);
+        for(const [tab,expected] of [['homework','功課'],['reminders','提醒'],['analysis','時間分析'],['calendar','月曆・留堂']]) {
+            const point=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {
+                document.body.scrollTop=0;const e=document.querySelector('#tab-${tab}'),r=e.getBoundingClientRect();
+                const x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
+                return {x,y,hit:!!hit&&e.contains(hit)};})()`});
+            assert.ok(!point.exceptionDetails);assert.equal(point.result.value.hit,true,`${label} ${tab} tab is covered`);
+            await pressAt(point.result.value);
+            const checked=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>{
+                const tab=document.querySelector('#tab-${tab}'),title=document.querySelector('#brand-title'),sync=document.querySelector('#sync-info-button'),
+                    refresh=document.querySelector('#refresh'),crumb=document.querySelector('#header-breadcrumb');
+                const nodes=[title,sync,refresh,crumb],initial=nodes.map(n=>n.getBoundingClientRect().top);let maxScroll=0;const bad=[];
+                for(let y=0;y<=170;y+=10){document.body.scrollTop=y;maxScroll=Math.max(maxScroll,document.body.scrollTop);
+                    nodes.forEach((n,i)=>{const r=n.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                        if(!hit||!n.contains(hit)||Math.abs(r.top-initial[i])>1||r.left<0||r.right>innerWidth+1)bad.push(n.id);});}
+                document.body.scrollTop=0;const h=[...document.querySelectorAll('#hw-list .hw-card')],r=[...document.querySelectorAll('#reminder-list .hw-card')];
+                const expectedCount={'homework':h.length,'reminders':r.length,'analysis':h.filter(card=>!card.querySelector('.hw-checkbox').checked).length}['${tab}'];
+                resolve({selected:tab.getAttribute('aria-selected'),page:document.querySelector('#breadcrumb-page').textContent,
+                    count:document.querySelector('#total-count').textContent,expectedCount,maxScroll,bad});},450))`});
+            assert.ok(!checked.exceptionDetails);const result=checked.result.value;
+            assert.equal(result.selected,'true',`${label} ${tab} did not activate`);assert.equal(result.page,expected);
+            assert.match(result.count,/^(?:--|\d+ 項)$/);if(tab!=='calendar')assert.equal(result.count,`${result.expectedCount} 項`);
+            assert.ok(result.maxScroll>=150);assert.deepEqual(result.bad,[]);
+        }
+        await command('Runtime.evaluate',{returnByValue:true,expression:`document.querySelector('#fictional-native-header-spacer').remove()`});
+        return prepared.result.value;
+    }
     try {
         await command('Page.enable');
         const setup=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>{
@@ -452,23 +489,52 @@ async function nativePopupProbe(context,worker,regularPage,id) {
         assert.ok(!setup.exceptionDetails);const p=setup.result.value;
         assert.equal(p.indicator,'true');assert.ok(p.width>=240&&p.width<=800&&p.height>=200&&p.height<=600);
         assert.ok(p.htmlWidth<=p.width+1);
-        // Exercise the original overlap inside the actual Chrome action popup,
-        // not just a regular extension tab. The extra fictional spacer makes
-        // scrolling possible independently of how many sample records exist.
+        // Check actual, visible popup behaviour, not merely a title attribute:
+        // both header rows stay fixed and the custom version tooltip opens on
+        // a genuine CDP mouse hover, then closes when the pointer moves away.
         const headerProbe=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {
             const spacer=document.createElement('div');spacer.style.height='1500px';document.body.append(spacer);
-            const header=document.querySelector('.header'),title=document.querySelector('#brand-title'),sync=document.querySelector('#sync-info-button');
-            const bad=[];let overlaps=0;
-            for(let y=0;y<=90;y+=2){document.body.scrollTop=y;
-                const a=title.getBoundingClientRect(),b=sync.getBoundingClientRect(),x=Math.max(a.left,b.left)+2,h=Math.max(a.top,b.top)+2;
-                if(x<Math.min(a.right,b.right)&&h<Math.min(a.bottom,b.bottom)&&h>=0&&h<innerHeight){
-                    overlaps++;const upper=document.elementFromPoint(x,h);if(!upper||!header.contains(upper))bad.push(y);
-                }}
-            document.body.scrollTop=0;spacer.remove();
-            return {overlaps,bad,title:title.getAttribute('title')};})()`});
-        assert.ok(!headerProbe.exceptionDetails);assert.ok(headerProbe.result.value.overlaps>0,'native popup did not exercise overlap');
-        assert.deepEqual(headerProbe.result.value.bad,[],'sync controls covered native popup title');
-        assert.equal(headerProbe.result.value.title,'BetterSMS 1.17 BugFix');
+            const title=document.querySelector('#brand-title'),sync=document.querySelector('#sync-info-button'),refresh=document.querySelector('#refresh');
+            const bad=[];let baseline=null,maxScroll=0;
+            for(let y=0;y<=180;y+=5){document.body.scrollTop=y;maxScroll=Math.max(maxScroll,document.body.scrollTop);
+                const nodes=[title,sync,refresh],boxes=nodes.map(node=>node.getBoundingClientRect());
+                if(!baseline)baseline=boxes.map(r=>r.top);
+                nodes.forEach((node,i)=>{const r=boxes[i],hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                    if(!hit||!node.contains(hit)||Math.abs(r.top-baseline[i])>1)bad.push({y,id:node.id});});
+                if(boxes[1].top<boxes[0].bottom-1)bad.push({y,issue:'sync not below title'});
+            }
+            document.body.scrollTop=0;spacer.remove();const r=title.getBoundingClientRect();
+            return {maxScroll,bad,x:r.left+r.width/2,y:r.top+r.height/2,hidden:document.querySelector('#brand-version-info').hidden};})()`});
+        assert.ok(!headerProbe.exceptionDetails);assert.ok(headerProbe.result.value.maxScroll>=150);
+        assert.deepEqual(headerProbe.result.value.bad,[],'title or sync controls were obscured or scrolled away');
+        assert.equal(headerProbe.result.value.hidden,true);
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:headerProbe.result.value.x,y:headerProbe.result.value.y,button:'none'});
+        const shown=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {const e=document.querySelector('#brand-version-info'),r=e.getBoundingClientRect(),s=getComputedStyle(e);
+            return {hidden:e.hidden,text:e.textContent,visibility:s.visibility,width:r.width,height:r.height,
+                inside:r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};})()`});
+        assert.ok(!shown.exceptionDetails);assert.deepEqual(shown.result.value,{hidden:false,text:'BetterSMS 1.17 BugFix',visibility:'visible',width:shown.result.value.width,height:shown.result.value.height,inside:true});
+        assert.ok(shown.result.value.width>0&&shown.result.value.height>0);
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.width-3,y:p.height-3,button:'none'});
+        const hidden=await command('Runtime.evaluate',{returnByValue:true,expression:`document.querySelector('#brand-version-info').hidden`});
+        assert.equal(hidden.result.value,true);
+        const syncPoint=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {const s=document.createElement('div');
+            s.id='fictional-sync-spacer';s.style.height='1500px';document.body.append(s);document.body.scrollTop=120;
+            const r=document.querySelector('#sync-info-button').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`});
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:syncPoint.result.value.x,y:syncPoint.result.value.y,button:'none'});
+        const syncShown=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {const e=document.querySelector('#sync-details'),r=e.getBoundingClientRect();
+            return {visible:!e.hidden&&getComputedStyle(e).visibility==='visible',inside:r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};})()`});
+        assert.deepEqual(syncShown.result.value,{visible:true,inside:true});
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.width-3,y:p.height-3,button:'none'});
+        await command('Runtime.evaluate',{returnByValue:true,expression:`document.body.scrollTop=0;document.querySelector('#fictional-sync-spacer').remove()`});
+        const wide=await sweepTabs('native toolbar popup');assert.equal(wide.width,p.width);assert.equal(wide.height,p.height);
+        console.log(`PASS: every tab and sticky rows in actual toolbar popup (${wide.width}×${wide.height})`);
+        if(process.env.BETTERSMS_NATIVE_TINY==='1') {
+            assert.ok(wide.width<=400,`expected physical narrow-screen popup, got ${wide.width}×${wide.height}`);
+            return;
+        }
+        const restore=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>{
+            document.querySelector('#tab-homework').click();setTimeout(()=>resolve(true),400);})`});
+        assert.ok(!restore.exceptionDetails);
         await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x,y:p.y,button:'none'});
         await command('Input.dispatchMouseEvent',{type:'mousePressed',x:p.x,y:p.y,button:'left',clickCount:1});
         for(let i=1;i<=5;i++) await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+(p.end-p.x)*i/5,y:p.y,button:'left',buttons:1});
@@ -583,7 +649,7 @@ async function mainBrowser() {
         const optical=await opticalProbe(page);
         console.log(`PASS: real capsule edge refraction on synthetic checkerboard (edge ${optical.edge.toFixed(2)}, center ${optical.center.toFixed(2)})`);
         await nativePopupProbe(context,worker,page,id);
-        console.log('PASS: real toolbar action popup, sticky header overlap, native pointer drag, glass date and subject selection');
+        console.log('PASS: real toolbar popup, visible version hover, pinned title and sync, native drag, date and subject selection');
         await clickTab(page,'homework');await dragTab(page,'homework','analysis');
         await dragTab(page,'analysis','calendar');await dragTab(page,'calendar','homework');
         console.log('PASS: liquid tab capsule follows pointer, stretches, snaps both directions and remains clickable');
@@ -650,7 +716,7 @@ async function mainBrowser() {
         console.log('PASS: existing slide/fade/off, speed, preview, reduced motion, menu and saved completion');
     } finally {await close(context);}
 }
-async function upgradeBrowser(oldExtension,index,style) {
+async function upgradeBrowser(oldExtension,index,style,lowPerformance) {
     const destination=path.join(scratch,`upgrade-${index}`);
     fs.cpSync(oldExtension,destination,{recursive:true,filter:file=>!file.split(path.sep).includes('node_modules')});
     const oldVersion=JSON.parse(fs.readFileSync(path.join(destination,'manifest.json'),'utf8')).version;
@@ -665,10 +731,12 @@ async function upgradeBrowser(oldExtension,index,style) {
             viewMode:'stacked',theme:'dark',activeTab:'homework'};
         if(style){oldState.motionStyle=style;oldState.motionSpeed=style==='fade'?'fast':'slow';}
         else {delete oldState.motionStyle;delete oldState.motionSpeed;}
+        if(typeof lowPerformance==='boolean')oldState.lowPerformance=lowPerformance;
         await page.evaluate(({oldState,completedId,completedReminderId})=>chrome.storage.local.set({savedState:oldState,
             completedHomeworkMap:{[completedId]:true,[completedReminderId]:true},betterSmsTutorialV1:'done'}),{oldState,completedId,completedReminderId});
         await page.reload();await synced(page);
-        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        if(oldVersion==='1.17.0')assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
+        else assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
         assert.equal(await page.locator('#reminder-list .hw-checkbox').first().isChecked(),true);
         const before=await stored(page);
         for(const key of ['mathGroup','x1','x2','x3']) assert.equal(before.savedState[key],oldState[key]);
@@ -698,6 +766,7 @@ async function upgradeBrowser(oldExtension,index,style) {
         const savedStyle=before.savedState?.motionStyle;
         assert.equal(await next.locator('#motion-style').inputValue(),savedStyle==='book'?'glass':savedStyle||'slide');
         assert.equal(await next.locator('#motion-speed').inputValue(),{slow:'0',normal:'1',fast:'2'}[before.savedState?.motionSpeed||'normal']);
+        assert.equal(await next.locator('#low-performance').isChecked(),before.savedState?.lowPerformance===true);
         assert.equal(await next.locator('#custom-date').inputValue(),fixedDate);
         assert.match(await next.locator('#custom-date-picker-trigger').textContent(),/2026年10月29日/);
         await next.locator('#date-accordion > summary').click();
@@ -706,7 +775,7 @@ async function upgradeBrowser(oldExtension,index,style) {
         const afterPicker=await stored(next);
         for(const key of Object.keys(before.savedState||{})) assert.deepEqual(afterPicker.savedState[key],before.savedState[key],`date picker changed ${key}`);
         assert.deepEqual(afterPicker.completedHomeworkMap,before.completedHomeworkMap);
-        console.log(`PASS: same-ID update ${oldVersion} → ${version}, ${style||'legacy default'}, settings and completion retained`);
+        console.log(`PASS: same-ID update ${oldVersion} → ${version}, ${style||'legacy default'}${typeof lowPerformance==='boolean'?`, low performance ${lowPerformance}`:''}, settings and completion retained`);
     }finally{await close(context);}
 }
 async function subjectAndCardsProbe(viewport={width:800,height:600}) {
@@ -905,8 +974,17 @@ async function subjectTinyProbe() {
         console.log('PASS: 240×240 subject picker, scrolling and keyboard selection');
     }finally{await close(context);}
 }
+async function nativeOnly() {
+    const context=await launch(source,process.env.BETTERSMS_NATIVE_TINY==='1'?{width:240,height:240}:{width:800,height:600});
+    try {
+        const worker=await workerFor(context),id=new URL(worker.url()).host;await seedWorker(worker);
+        const page=await context.newPage();await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
+        await nativePopupProbe(context,worker,page,id);
+    } finally {await close(context);}
+}
 (async()=>{
     try{
+        if (process.env.BETTERSMS_NATIVE_ONLY === '1') { await nativeOnly(); return; }
         if (process.env.BETTERSMS_FILTER_ONLY === '1') { await subjectFilteringProbe(); return; }
         if (process.env.BETTERSMS_SUBJECT_TINY === '1') { await subjectTinyProbe(); return; }
         if (process.env.BETTERSMS_SUBJECT_ONLY === '1') { await subjectAndCardsProbe(); return; }
@@ -917,9 +995,9 @@ async function subjectTinyProbe() {
         let index=0;
         for(const old of oldExtensions){
             const v=JSON.parse(fs.readFileSync(path.join(old,'manifest.json'),'utf8')).version;
-            const cases=['1.14.0','1.15.0','1.16.0','1.16.1'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
+            const cases=['1.14.0','1.15.0','1.16.0','1.16.1','1.17.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
                 ['1.13.0','1.13.1'].includes(v)?['book']:[null];
-            for(const style of cases)await upgradeBrowser(old,++index,style);
+            for(const style of cases)for(const low of v==='1.17.0'?[false,true]:[undefined])await upgradeBrowser(old,++index,style,low);
         }
         console.log(`ALL CHROMIUM CHECKS PASSED (${index} same-ID updates)`);
     }finally{fs.rmSync(scratch,{recursive:true,force:true});}

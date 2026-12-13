@@ -78,6 +78,20 @@
         const profile = () => options.getProfile ? options.getProfile() : {};
         const cacheKey = () => `${kind}:${month}`;
         const resultForCurrent = () => cache.get(cacheKey());
+        // Match the visible calendar and never present missing or inconsistent
+        // detention data as zero. No additional network requests are made.
+        function headerSummary() {
+            const data = resultForCurrent();
+            let count = null;
+            if (data && data.kind === kind && data.month === month) {
+                if (kind === 'quiz' && Array.isArray(data.events)) {
+                    count = data.events.filter(event => quizDecision(event, profile()).visible).length;
+                } else if (kind === 'detention' && data.incomplete === false && Number.isInteger(data.parsedTotal) && data.parsedTotal >= 0) {
+                    count = data.parsedTotal;
+                }
+            }
+            return { kind, month, count };
+        }
         function status(message, isError = false) {
             const n = $('calendar-status'); n.textContent = message; n.classList.toggle('is-error', isError);
         }
@@ -277,7 +291,7 @@
         function open() { active = true; void load(); }
         function close() { active = false; ++request; if (controller) controller.abort(); loading = false; pendingMotion = null; setControls(); }
         function profileChanged() { if (active && kind === 'quiz' && resultForCurrent()) render(resultForCurrent()); }
-        return { bind, open, close, profileChanged };
+        return { bind, open, close, profileChanged, headerSummary };
     }
     root.BetterSMSCalendarUI = { create, quizDecision, gridDates, moveMonth };
 })(globalThis);

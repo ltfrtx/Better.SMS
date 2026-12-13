@@ -27,7 +27,7 @@ function records(fromDate) {
     return fixture.replace(/<tbody>[\s\S]*?<\/tbody>/g, () => [hw, reminders][index++] || '<tbody></tbody>')
         .replaceAll('value="2026-10-29"', `value="${fromDate}"`);
 }
-async function start(viewport) {
+async function start(viewport, noPopover=false) {
     const profile = path.join(scratch, `profile-${++number}`);
     const context = await chromium.launchPersistentContext(profile, {
         headless:false, viewport, locale:'zh-HK', timezoneId:'Asia/Hong_Kong',
@@ -51,6 +51,11 @@ async function start(viewport) {
         if (location.protocol !== 'chrome-extension:') return;
         const Original = window.Date, fixed = new Original('2026-10-29T02:00:00.000Z').getTime();
         window.Date = class extends Original { constructor(...args) { if (args.length) super(...args); else super(fixed); } static now() { return fixed; } };
+    });
+    if (noPopover) await context.addInitScript(() => {
+        // Simulate the enhancement failing to initialize without changing the
+        // source files or altering any stored records.
+        Object.defineProperty(globalThis,'BetterSMSCompactPopover',{configurable:true,get:()=>undefined,set:()=>{}});
     });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker', {timeout:15000});
     await worker.evaluate(async ({initial, idB, idR1}) => {
@@ -105,35 +110,58 @@ async function checkHeader(page) {
     const result = await page.evaluate(() => {
         let spacer = document.querySelector('#fictional-scroll-spacer');
         if (!spacer) { spacer = document.createElement('div'); spacer.id = 'fictional-scroll-spacer'; spacer.style.height = '1500px'; document.body.append(spacer); }
-        const header = document.querySelector('.header'), title = document.querySelector('#brand-title'), sync = document.querySelector('#sync-info-button');
-        const bad = []; let overlaps = 0;
-        for (let y=0; y<=90; y+=2) {
-            document.body.scrollTop = y;
-            const a = title.getBoundingClientRect(), b = sync.getBoundingClientRect();
-            const x = Math.max(a.left,b.left)+2, h = Math.max(a.top,b.top)+2;
-            if (x < Math.min(a.right,b.right) && h < Math.min(a.bottom,b.bottom) && h >= 0 && h < innerHeight) {
-                overlaps++;
-                const upper = document.elementFromPoint(x,h);
-                if (!upper || !header.contains(upper)) bad.push({scroll:y, element:upper?.id || upper?.className || ''});
+        const title=document.querySelector('#brand-title'), sync=document.querySelector('#sync-info-button'), refresh=document.querySelector('#refresh');
+        const points=[],bad=[];let baseline=null;
+        for(let y=0;y<=180;y+=5){
+            document.body.scrollTop=y;
+            const a=title.getBoundingClientRect(),b=sync.getBoundingClientRect(),c=refresh.getBoundingClientRect();
+            const current=[a.top,b.top,c.top];if(baseline===null)baseline=current;
+            for(const [i,node] of [title,sync,refresh].entries()){
+                const r=node.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                if(!hit||!node.contains(hit)||Math.abs(current[i]-baseline[i])>1)bad.push({scroll:y,id:node.id,hit:hit?.id||''});
             }
+            if(!(b.top>=a.bottom-1))bad.push({scroll:y,issue:'sync is not below title'});
+            points.push(document.body.scrollTop);
         }
-        document.body.scrollTop = 0;
-        return {overlaps,bad};
+        document.body.scrollTop=0;return {points,bad};
     });
-    assert.ok(result.overlaps > 0, 'test did not exercise the original sticky-header overlap');
-    assert.deepEqual(result.bad, [], 'scrolling sync controls painted over the sticky title');
+    assert.ok(Math.max(...result.points)>=150,'sticky-header test failed to scroll');
+    assert.deepEqual(result.bad, [], 'title, sync or refresh moved or became obscured while scrolling');
 }
 
 async function main() {
     const app = await start({width:800,height:600}), {page,context} = app;
     try {
         const manifest = await page.evaluate(() => chrome.runtime.getManifest());
-        assert.equal(manifest.version,'1.17.0');assert.equal(manifest.version_name,'BetterSMS 1.17 BugFix');
+        assert.equal(manifest.version,'1.17.1');assert.equal(manifest.version_name,'BetterSMS 1.17 BugFix');
         const title = page.locator('#brand-title');
-        assert.equal(await title.textContent(),'Better.SMS');assert.equal(await title.getAttribute('title'),'BetterSMS 1.17 BugFix');
+        assert.equal(await title.textContent(),'Better.SMS');assert.equal(await title.getAttribute('title'),null);
         assert.equal(await page.getByRole('heading',{name:'BetterSMS 1.17 BugFix',exact:true}).count(),1);
         assert.equal(await page.locator('.author').count(),0);
-        await title.hover();
+        const tip=page.locator('#brand-version-info');assert.equal(await tip.isHidden(),true);
+        await title.hover();await tip.waitFor({state:'visible'});assert.equal(await tip.textContent(),'BetterSMS 1.17 BugFix');
+        await screenshot(page,'fictional-version-tooltip.png');
+        await page.mouse.move(790,590);await tip.waitFor({state:'hidden'});
+        // Keyboard focus, Enter, Escape and hover-only Escape must all work;
+        // dismissing a hover-only tip must not steal an unrelated focus.
+        await title.focus();await tip.waitFor({state:'visible'});await page.keyboard.press('Escape');
+        assert.equal(await tip.isHidden(),true);assert.equal(await title.evaluate(el=>document.activeElement===el),true);
+        await page.keyboard.press('Enter');await tip.waitFor({state:'visible'});await page.keyboard.press('Escape');
+        await tip.waitFor({state:'hidden'});
+        await page.locator('#refresh').focus();await title.hover();await tip.waitFor({state:'visible'});
+        await page.keyboard.press('Escape');assert.equal(await tip.isHidden(),true);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'refresh');await page.mouse.move(790,590);
+        // Drive real touch events, rather than just calling click() in script.
+        const cdp=await context.newCDPSession(page);
+        try {
+            await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+            const r=await title.boundingBox();const x=r.x+r.width/2,y=r.y+r.height/2;
+            const tap=async(x,y)=>{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
+                await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
+            await tap(x,y);await tip.waitFor({state:'visible'});
+            await tap(x,y);await tip.waitFor({state:'hidden'});
+            await tap(x,y);await tip.waitFor({state:'visible'});await tap(400,550);await tip.waitFor({state:'hidden'});
+        } finally { await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});await cdp.detach(); }
         await page.evaluate(() => { for (let n=0;n<12;n++) document.querySelector('#brand-title').click(); });
         assert.equal(await title.textContent(),'Better.SMS');
         await checkHeader(page);
@@ -142,7 +170,7 @@ async function main() {
         await page.locator('#sync-info-button').click();await page.locator('#sync-details').waitFor({state:'visible'});
         assert.equal(await page.locator('#open-sms').isVisible(),true);
         await page.locator('#sync-info-button').click();await page.locator('#sync-details').waitFor({state:'hidden'});
-        console.log('PASS: exact hover version, removed title easter egg, sticky header stays above scrolling sync controls');
+        console.log('PASS: immediate custom version popover, removed title easter egg, title and sync controls stay pinned');
 
         assert.deepEqual(await order(page,'hw-list'),['Task A','Task C','Task D','Task B']);
         assert.deepEqual(await order(page,'reminder-list'),['Reminder 1','Reminder 2']);
@@ -250,17 +278,76 @@ async function tiny() {
     const app = await start({width:240,height:240}), {page,context} = app;
     try {
         await checkHeader(page);
+        const stress=await page.evaluate(() => {
+            const nav=document.querySelector('#header-breadcrumb'),label=document.querySelector('#breadcrumb-page'),count=document.querySelector('#total-count');
+            const before=[label.textContent,count.textContent];label.textContent='功課＋提醒';count.textContent='9999 項';
+            const box=nav.getBoundingClientRect(),badge=count.getBoundingClientRect();
+            label.textContent=before[0];count.textContent=before[1];return {left:box.left,right:box.right,badgeRight:badge.right,width:innerWidth};
+        });
+        assert.ok(stress.left>=0&&stress.right<=stress.width+1&&stress.badgeRight<=stress.width+1,JSON.stringify(stress));
+        await screenshot(page,'fictional-header-240.png');
+        await page.locator('#brand-title').hover();await page.locator('#brand-version-info').waitFor({state:'visible'});
+        await screenshot(page,'fictional-version-240.png');
+        await page.mouse.move(235,235);await page.locator('#brand-version-info').waitFor({state:'hidden'});
         await page.locator('#sync-info-button').click();await page.locator('#sync-details').waitFor({state:'visible'});
+        const syncBounds=await page.locator('#sync-details').boundingBox();
+        assert.ok(syncBounds.x>=0&&syncBounds.y>=0&&syncBounds.x+syncBounds.width<=241&&syncBounds.y+syncBounds.height<=241);
+        await page.locator('#open-sms').scrollIntoViewIfNeeded();assert.equal(await page.locator('#open-sms').isVisible(),true);
         await page.locator('#sync-info-button').click();await page.locator('#sync-details').waitFor({state:'hidden'});
+        // The real pointer must be able to reach every tab on a tiny screen;
+        // no forced clicks that could hide an overlapping settings button.
+        for(const [tab,label,count] of [['homework','功課','4 項'],['reminders','提醒','2 項'],
+            ['analysis','時間分析','3 項'],['calendar','月曆・留堂','0 項']]) {
+            await page.locator(`#tab-${tab}`).click({timeout:5000});
+            await page.waitForFunction(({label,count})=>document.querySelector('#breadcrumb-page').textContent===label &&
+                document.querySelector('#total-count').textContent===count,{label,count},{timeout:6000});
+            await checkHeader(page);
+        }
         await settings(page);const low=page.locator('#low-performance');await low.scrollIntoViewIfNeeded();await low.check();
         await waitSaved(page,{lowPerformance:true,motionStyle:'glass',motionSpeed:'slow'});
         assert.equal(await page.evaluate(() => document.documentElement.dataset.lowPerformance),'true');
+        const positions=await page.evaluate(() => {
+            const header=document.querySelector('.header').getBoundingClientRect(),panel=document.querySelector('#settings-panel').getBoundingClientRect();
+            const sync=document.querySelector('#sync-info-button'),r=sync.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+            return {headerBottom:header.bottom,panelTop:panel.top,syncUsable:!!hit&&sync.contains(hit)};
+        });
+        assert.ok(positions.panelTop>=positions.headerBottom-1,JSON.stringify(positions));assert.equal(positions.syncUsable,true);
         await screenshot(page,'fictional-settings-low-240.png');
         assert.deepEqual(app.errors,[]);
         console.log('PASS: 240×240 sticky header, sync details and low-performance setting');
     } finally { await context.close(); }
 }
+async function fallback() {
+    const app=await start({width:800,height:600},true),{page,context}=app;
+    try {
+        const title=page.locator('#brand-title'),tip=page.locator('#brand-version-info');
+        assert.equal(await page.locator('#brand-title-group').evaluate(el=>el.classList.contains('is-fallback')),true);
+        assert.equal(await tip.isHidden(),true);await title.hover();await tip.waitFor({state:'visible'});
+        assert.equal(await tip.textContent(),'BetterSMS 1.17 BugFix');
+        await page.mouse.move(790,590);await tip.waitFor({state:'hidden'});
+        await title.focus();await tip.waitFor({state:'visible'});await page.locator('#refresh').focus();await tip.waitFor({state:'hidden'});
+        const trigger=page.locator('#sync-info-button'),details=page.locator('#sync-details');
+        assert.equal(await details.isHidden(),true);assert.equal(await trigger.isDisabled(),false);
+        await trigger.hover();await details.waitFor({state:'visible'});await page.mouse.move(790,590);await details.waitFor({state:'hidden'});
+        await trigger.focus();await details.waitFor({state:'visible'});await page.locator('#refresh').focus();await details.waitFor({state:'hidden'});
+        await checkHeader(page);
+        assert.deepEqual(app.errors,[]);console.log('PASS: CSS version and sync hover/focus fallback without popover enhancement');
+    } finally {await context.close();}
+}
+async function fallbackTiny() {
+    const app=await start({width:240,height:240},true),{page,context}=app;
+    try {
+        await checkHeader(page);
+        await page.locator('#sync-info-button').focus();await page.locator('#sync-details').waitFor({state:'visible'});
+        const box=await page.locator('#sync-details').boundingBox();
+        assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=241&&box.y+box.height<=241);
+        await page.locator('#refresh').focus();await page.locator('#sync-details').waitFor({state:'hidden'});
+        for(const tab of ['homework','reminders','analysis','calendar'])await page.locator(`#tab-${tab}`).click({timeout:5000});
+        await checkHeader(page);assert.deepEqual(app.errors,[]);
+        console.log('PASS: 240×240 fallback keeps both header rows and all tabs accessible');
+    } finally {await context.close();}
+}
 (async () => {
-    try { await main();await tiny();console.log('ALL 1.17 BUGFIX CHROMIUM CHECKS PASSED'); }
+    try { await main();await tiny();await fallback();await fallbackTiny();console.log('ALL 1.17 BUGFIX CHROMIUM CHECKS PASSED'); }
     finally { fs.rmSync(scratch,{recursive:true,force:true}); }
 })().catch(error => { console.error('BUGFIX CHECK FAILED:',error.stack || error.message);process.exitCode=1; });

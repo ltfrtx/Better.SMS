@@ -35,11 +35,9 @@
       position: sticky;
       /* Compensate for the negative top margin inside the padded scroll body. */
       top: -14px;
-      /* The sticky heading must paint above the scrolling sync controls. */
-      z-index: 6;
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
+      /* Keep both the title row and the sync controls above scrolling content. */
+      z-index: 7;
+      display: block;
       margin: -14px -14px 8px;
       padding: 14px 14px 9px;
       background: #f8fafc;
@@ -47,9 +45,55 @@
       box-shadow: 0 2px 8px rgba(15, 23, 42, .05);
     }
 
-    .header-title-group {
-      display: flex;
-      flex-direction: column;
+    .header-main { display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0; }
+    .header-title-group { position:relative; z-index:7; flex:none; }
+    #brand-title {
+      display:block; margin:0; padding:0; border:0; border-radius:4px; color:inherit;
+      background:transparent; font:inherit; font-weight:inherit; line-height:inherit; cursor:help;
+    }
+    #brand-title:focus-visible { outline:2px solid #0b82bd; outline-offset:4px; }
+    .brand-version-info {
+      position:absolute; z-index:12; top:50%; left:calc(100% + 10px); transform:translateY(-50%); width:max-content;
+      max-width:calc(100vw - 28px); padding:9px 12px; border:1px solid #c8e2ef;
+      border-radius:11px; color:#205b79; background:rgba(248,253,255,.98);
+      box-shadow:0 9px 24px rgba(25,78,111,.17),inset 0 1px #fff;
+      font-size:11px; font-weight:700; line-height:1.4; pointer-events:none;
+    }
+    .brand-version-info[hidden] { display:none; }
+    .header-title-group.is-fallback .brand-version-info { visibility:hidden; }
+    .header-title-group.is-fallback:hover .brand-version-info,
+    .header-title-group.is-fallback:focus-within .brand-version-info { visibility:visible; }
+    .header-breadcrumb {
+      display:inline-flex; flex:none; align-items:center; gap:6px; min-width:0;
+      padding:4px 4px 4px 10px; border:1px solid #dcebf2; border-radius:999px;
+      color:#648197; background:rgba(255,255,255,.82); box-shadow:0 2px 7px rgba(23,89,125,.045);
+      font-size:11px; font-weight:600; line-height:1.2; white-space:nowrap;
+    }
+    .header-breadcrumb .breadcrumb-brand { color:#7893a4; }
+    .header-breadcrumb .breadcrumb-separator { color:#b2c6d2; font-weight:400; }
+    .header-breadcrumb .breadcrumb-page { color:#315f78; }
+    .header-breadcrumb .badge { min-width:38px; padding:4px 7px; text-align:center; font-size:10px; }
+    .header-breadcrumb .badge[data-known="false"] { background:#7c9bad; }
+    html[data-theme="dark"] #brand-title { color:#f1f7fc; }
+    html[data-theme="dark"] .brand-version-info { color:#d3efff; border-color:#486d84; background:#203a4f; box-shadow:0 9px 24px rgba(0,0,0,.28); }
+    html[data-theme="dark"] .header-breadcrumb { color:#acc6d5; border-color:#385a70; background:#1d3548; box-shadow:none; }
+    html[data-theme="dark"] .header-breadcrumb .breadcrumb-brand { color:#adc6d5; }
+    html[data-theme="dark"] .header-breadcrumb .breadcrumb-separator { color:#6c8a9a; }
+    html[data-theme="dark"] .header-breadcrumb .breadcrumb-page { color:#d6effc; }
+    @media (max-width:600px) {
+      .header-title-group { position:static; }
+      .brand-version-info { top:calc(100% + 5px); left:14px; transform:none; }
+    }
+    @media (max-width:360px) {
+      .header-main { flex-wrap:wrap; gap:6px; }
+      .header-breadcrumb { margin-left:auto; }
+    }
+    @media (forced-colors:active) {
+      .brand-version-info,.header-breadcrumb,.header-breadcrumb .badge {
+        color:CanvasText !important; background:Canvas !important; border:1px solid CanvasText !important; box-shadow:none;
+      }
+      .header-breadcrumb .breadcrumb-brand,.header-breadcrumb .breadcrumb-separator,
+      .header-breadcrumb .breadcrumb-page { color:CanvasText !important; }
     }
 
     h2 {
@@ -415,9 +459,17 @@
     .settings-button:hover { background: #0369a1; }
     .settings-panel {
       position: fixed; z-index: 6; right: 14px; bottom: 65px; width: min(340px, calc(100vw - 28px));
-      max-height: max(100px, calc(100vh - 145px)); overflow: auto; padding: 13px;
+      max-height: max(100px, calc(100vh - var(--sticky-header-height,100px) - 73px)); overflow: auto; padding: 13px;
       border: 1px solid #cbd5e1; border-radius: 10px; background: #fff;
       box-shadow: 0 10px 30px rgba(15,23,42,.18); font-size: 12px;
+    }
+    /* A short screen must still keep the pinned sync row visible while the
+       settings panel is open. The panel itself remains scrollable. */
+    @media (max-height:330px) {
+      /* On very short screens the floating button otherwise covers the last
+         tab. Place it in the unused right end of the pinned sync row. */
+      .settings-button { z-index:8; top:calc(var(--sticky-header-height,120px) - 40px); right:14px; bottom:auto; width:32px; height:32px; }
+      .settings-panel { bottom:8px; max-height:max(60px, calc(100vh - var(--sticky-header-height,120px) - 16px)); }
     }
     .settings-header {
       position: sticky; top: -13px; z-index: 2; display: flex; align-items: center; justify-content: space-between;
@@ -861,13 +913,18 @@
 </head>
 <body>
   <div class="header">
-    <div class="header-title-group">
-      <h2 id="brand-title" title="BetterSMS 1.17 BugFix" aria-label="BetterSMS 1.17 BugFix">Better.SMS</h2>
+    <div class="header-main">
+      <div id="brand-title-group" class="header-title-group">
+        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.17 BugFix" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
+        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.17 BugFix</div>
+      </div>
+      <nav id="header-breadcrumb" class="header-breadcrumb" aria-label="目前頁面">
+        <span class="breadcrumb-brand">BetterSMS</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
+        <span id="breadcrumb-page" class="breadcrumb-page">功課</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
+        <span id="total-count" class="badge" data-known="true">0 項</span>
+      </nav>
     </div>
-    <span id="total-count" class="badge">0 項</span>
-  </div>
-
-  <div class="status-bar sync-actions">
+    <div class="status-bar sync-actions">
     <div id="sync-info-anchor" class="sync-info-anchor">
       <button id="sync-info-button" class="sync-info-button" type="button" aria-controls="sync-details" aria-expanded="true">
         <span id="sync-status" class="sync-badge pending" role="status" aria-live="polite">等待 SMS 頁面</span>
@@ -881,7 +938,8 @@
         <a id="open-sms" href="https://sms.twghlkss.edu.hk/student/records.php?feature=homework" target="_blank" rel="noopener noreferrer">開啟 SMS ↗</a>
       </div>
     </div>
-    <button id="refresh" class="small-button sync-refresh" type="button" title="重新整理 SMS 資料" aria-label="重新整理 SMS 資料"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.1 8A6.3 6.3 0 0 0 5.5 5.3L3.7 7.1M3.7 3.9v3.2h3.2M3.9 12a6.3 6.3 0 0 0 10.6 2.7l1.8-1.8m0 3.2v-3.2h-3.2"></path></svg><span>刷新</span></button>
+      <button id="refresh" class="small-button sync-refresh" type="button" title="重新整理 SMS 資料" aria-label="重新整理 SMS 資料"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.1 8A6.3 6.3 0 0 0 5.5 5.3L3.7 7.1M3.7 3.9v3.2h3.2M3.9 12a6.3 6.3 0 0 0 10.6 2.7l1.8-1.8m0 3.2v-3.2h-3.2"></path></svg><span>刷新</span></button>
+    </div>
   </div>
   <div id="sync-message" class="message" role="status" hidden></div>
 

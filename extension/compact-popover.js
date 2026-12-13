@@ -47,10 +47,13 @@
             update();
         }
         function keydown(event) {
-            if (event.key !== 'Escape' || panel.hidden || !anchor.contains(doc.activeElement)) return;
-            pinned = false; hovering = false; focused = true; suppressed = true;
+            const hadFocus = anchor.contains(doc.activeElement);
+            // A hover-only popover must also be dismissible with Escape, but
+            // should never steal focus from an unrelated control when it closes.
+            if (event.key !== 'Escape' || panel.hidden || (!hadFocus && !hovering && !pinned)) return;
+            pinned = false; hovering = false; focused = hadFocus; suppressed = true;
             update();
-            if (trigger.isConnected) trigger.focus({ preventScroll:true });
+            if (hadFocus && trigger.isConnected) trigger.focus({ preventScroll:true });
             event.preventDefault(); event.stopImmediatePropagation();
         }
         anchor.addEventListener('pointerenter', enter);
