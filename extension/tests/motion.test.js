@@ -109,3 +109,22 @@ test('turning on reduced motion mid-effect cancels owned animations only', () =>
     assert.deepEqual(animations.map(a=>a.canceled),[true,true,true,true,false]);
     app.dom.window.close();
 });
+
+test('low performance mode stops new animations and cancels only owned in-flight animations', () => {
+    const app=harness();
+    const animations=['better-sms-tab','better-sms-motion-preview','better-sms-click','better-sms-swipe-return',
+        'better-sms-profile-menu','better-sms-ui-settings','unrelated'].map(id=>({id,canceled:false,cancel(){this.canceled=true;}}));
+    app.w.document.getAnimations=()=>animations;
+    app.w.document.documentElement.dataset.lowPerformance='true';
+    assert.equal(app.motion.reducedMotion(),true);
+    assert.equal(app.motion.play(app.element,{style:'glass'}).reason,'reduced');
+    assert.equal(app.motion.playUI(app.element,{style:'glass'}).reason,'reduced');
+    assert.equal(app.calls.length,0);
+    app.motion.cancelOwnedAnimations();
+    assert.deepEqual(animations.map(a=>a.canceled),[true,true,true,true,true,true,false]);
+    app.w.document.documentElement.dataset.lowPerformance='false';
+    assert.equal(app.motion.reducedMotion(),false);
+    assert.equal(app.motion.play(app.element,{style:'glass'}).played,true);
+    app.setReduce(true);assert.equal(app.motion.reducedMotion(),true);
+    app.dom.window.close();
+});

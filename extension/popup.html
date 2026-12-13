@@ -35,7 +35,8 @@
       position: sticky;
       /* Compensate for the negative top margin inside the padded scroll body. */
       top: -14px;
-      z-index: 4;
+      /* The sticky heading must paint above the scrolling sync controls. */
+      z-index: 6;
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
@@ -56,13 +57,6 @@
       font-size: 18px;
       color: #0f172a;
       line-height: 1.2;
-    }
-
-    .author {
-      font-size: 11px;
-      color: #64748b;
-      margin-top: 2px;
-      font-weight: 500;
     }
 
     .badge {
@@ -519,7 +513,7 @@
       body { padding: 16px 18px 76px; }
       .header { top: -16px; margin: -16px -18px 8px; padding: 16px 18px 10px; }
       h2 { font-size: 20px; }
-      .author, .status-bar, .sync-actions, .profile-tag, .date-current { font-size: 12px; }
+      .status-bar, .sync-actions, .profile-tag, .date-current { font-size: 12px; }
       .date-summary, .profile-summary, .list-tab, .small-button, .analysis-title { font-size: 13px; }
       .date-filter-group { grid-template-columns: repeat(6, minmax(0, 1fr)); }
       .date-btn { min-width: 0; min-height: 34px; font-size: 12px; }
@@ -745,6 +739,7 @@
     .motion-settings-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:9px; }
     .motion-settings-grid label { display:flex; flex-direction:column; gap:5px; color:#64748b; font-size:11px; font-weight:600; }
     .motion-settings-grid select { width:100%; min-width:0; min-height:32px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; font:inherit; cursor:pointer; }
+    .low-performance-choice { margin-bottom:10px; }
     .motion-speed-control { min-width:0; }
     .motion-speed-control label { flex-direction:row; justify-content:space-between; }
     .motion-speed-control label span { color:#0369a1; }
@@ -867,8 +862,7 @@
 <body>
   <div class="header">
     <div class="header-title-group">
-      <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.16.1</div>
+      <h2 id="brand-title" title="BetterSMS 1.17 BugFix" aria-label="BetterSMS 1.17 BugFix">Better.SMS</h2>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -984,6 +978,7 @@
     <section id="homework-section" class="list-section" role="tabpanel" aria-labelledby="tab-homework">
       <div class="list-heading" id="homework-heading" hidden>功課 <span id="homework-section-count"></span></div>
       <div id="hw-list"><div class="empty">載入中…</div></div>
+      <span id="homework-sort-status" class="visually-hidden" role="status" aria-live="polite"></span>
     </section>
     <section id="reminders-section" class="list-section" role="tabpanel" aria-labelledby="tab-reminders" hidden>
       <div class="list-heading" id="reminders-heading" hidden>提醒 <span id="reminders-section-count"></span></div>
@@ -1053,11 +1048,15 @@
     <hr class="settings-divider">
     <fieldset class="motion-settings">
       <legend>動態效果</legend>
+      <label class="layout-choice low-performance-choice" for="low-performance">
+        <input id="low-performance" type="checkbox" aria-describedby="low-performance-help">
+        <span><strong>低性能模式</strong><small id="low-performance-help">暫停介面動態，保留玻璃外觀及原有設定。</small></span>
+      </label>
       <div class="motion-settings-grid">
         <div class="motion-style-control">
           <label for="motion-style">分頁效果</label>
           <select id="motion-style">
-            <option value="glass">Liquid Glass</option>
+            <option value="glass">液態玻璃</option>
             <option value="slide">左右滑動</option>
             <option value="fade">柔和淡入</option>
             <option value="off">關閉</option>

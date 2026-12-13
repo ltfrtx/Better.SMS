@@ -1004,7 +1004,7 @@ test('Liquid Glass setting produces its own preview and leaves menu and speed co
     assert.equal(preview.element.id,'motion-preview-card');
     assert.equal(preview.frames.length,3);
     assert.equal(preview.timing.duration,320);
-    assert.match(d.querySelector('#motion-status').textContent,/Liquid Glass/);
+    assert.match(d.querySelector('#motion-status').textContent,/液態玻璃/);
     assert.equal(d.querySelector('#motion-speed').disabled,false);
     assert.ok(d.querySelector('#profile-accordion'));
     assert.deepEqual(app.errors,[]);
@@ -1115,24 +1115,29 @@ function fictionalRow(date,subject,content,minutes='10 分鐘') {
     return `<tr><td>${date}</td><td>1</td><td>${subject}</td><td>${content}</td><td>${minutes}</td><td>示例老師</td></tr>`;
 }
 
-test('completed homework and reminder badges toggle without sorting, strikethrough, or losing stored ticks', async t => {
+test('completed homework sorts last while reminder order, badges and stored ticks remain intact', async t => {
     const app=makePopup({store:{savedState:sampleProfile}});t.after(()=>app.dom.window.close());
     const {doc,store,window:w}=app;
     await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
     const hw=doc.querySelector('#hw-list .hw-card'),rem=doc.querySelector('#reminder-list .hw-card');
-    const before=[...doc.querySelectorAll('#hw-list .subject')].map(x=>x.textContent);
+    const subjects=id=>[...doc.querySelectorAll(`#${id} .subject`)].map(x=>x.textContent);
+    const before=subjects('hw-list'), reminderBefore=subjects('reminder-list');
     assert.equal(hw.querySelector('.completion-badge').hidden,true);
     hw.querySelector('.hw-checkbox').click();rem.querySelector('.hw-checkbox').click();
     assert.equal(hw.classList.contains('completed'),true);assert.equal(rem.classList.contains('completed'),true);
     assert.equal(hw.querySelector('.completion-badge').hidden,false);assert.equal(rem.querySelector('.completion-badge').hidden,false);
     assert.match(hw.querySelector('.completion-badge').textContent,/已完成/);
+    assert.deepEqual(subjects('hw-list'),[...before.slice(1),before[0]]);
+    assert.deepEqual(subjects('reminder-list'),reminderBefore);
     await waitFor(()=>Object.keys(store.completedHomeworkMap||{}).length===2);
     assert.equal(Object.keys(store.completedHomeworkMap).filter(id=>id.startsWith('reminder:')).length,1);
     change(w,doc.querySelector('#profile-x1'),'ECON');change(w,doc.querySelector('#profile-x1'),'PHY');
-    assert.deepEqual([...doc.querySelectorAll('#hw-list .subject')].map(x=>x.textContent),before);
-    assert.equal(doc.querySelector('#hw-list .hw-card .hw-checkbox').checked,true);
+    assert.deepEqual(subjects('hw-list'),[...before.slice(1),before[0]]);
+    const completed=doc.querySelector('#hw-list .hw-card.completed');
+    assert.equal(completed.querySelector('.hw-checkbox').checked,true);
     assert.equal(doc.querySelector('#reminder-list .hw-card .hw-checkbox').checked,true);
-    doc.querySelector('#hw-list .hw-card .hw-checkbox').click();
+    completed.querySelector('.hw-checkbox').click();
+    assert.deepEqual(subjects('hw-list'),before);
     assert.equal(doc.querySelector('#hw-list .completion-badge').hidden,true);
     await waitFor(()=>Object.keys(store.completedHomeworkMap).length===1);
     assert.ok(Object.keys(store.completedHomeworkMap)[0].startsWith('reminder:'));
@@ -1271,7 +1276,7 @@ test('glass motion dropdown keeps native values, keyboard selection, preview, sp
     trigger.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));
     trigger.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
     await waitFor(()=>store.savedState.motionStyle==='glass');
-    assert.equal(select.value,'glass');assert.match(trigger.textContent,/Liquid Glass/);assert.equal(doc.querySelector('#settings-panel').hidden,false);
+    assert.equal(select.value,'glass');assert.match(trigger.textContent,/液態玻璃/);assert.equal(doc.querySelector('#settings-panel').hidden,false);
     assert.equal(store.savedState.motionSpeed,'slow');assert.equal(store.savedState.futureFlag,'fictional');
     trigger.click();doc.querySelector('#better-sms-subject-options [data-index="3"]').click();
     await waitFor(()=>store.savedState.motionStyle==='off');assert.equal(doc.querySelector('#motion-speed').disabled,true);
@@ -1306,4 +1311,79 @@ test('status and detention details remain readable if compact popover enhancemen
     assert.match(d.querySelector('.calendar-warning-details').textContent,/未經真實樣本驗證/);
     assert.equal(new URL(d.querySelector('.calendar-warning-details a').href).searchParams.get('month'),'2026-12');
     assert.deepEqual(app.errors,[]);
+});
+
+test('brand shows the requested version on hover and repeated activation never changes its name', async t=>{
+    const app=makePopup();t.after(()=>app.dom.window.close());
+    const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const title=doc.querySelector('#brand-title');
+    assert.equal(title.textContent,'Better.SMS');
+    assert.equal(title.getAttribute('title'),'BetterSMS 1.17 BugFix');
+    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.17 BugFix');
+    assert.equal(doc.querySelector('.author'),null);
+    for(let n=0;n<12;n++)title.click();
+    for(const key of ['Enter',' ']) title.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    assert.equal(title.textContent,'Better.SMS');assert.deepEqual(app.errors,[]);
+});
+
+test('homework stable partition applies to stored completion and immediate changes without moving reminders', async t=>{
+    const date='02/11/2026';
+    const rows=[fictionalRow(date,'MCED','A'),fictionalRow(date,'IAE','B'),
+        fictionalRow(date,'STEAM','C'),fictionalRow(date,'English','D')];
+    const reminders=[fictionalRow(date,'MCED','R1'),fictionalRow(date,'IAE','R2')];
+    const completed={[`${date}_IAE_B_示例老師`]:true,[`${date}_English_D_示例老師`]:true};
+    const app=makePopup({html:fictionalTables(rows,reminders),now:'2026-11-02T12:00:00',
+        store:{savedState:{motionStyle:'off',viewMode:'stacked'},completedHomeworkMap:completed}});
+    t.after(()=>app.dom.window.close());const {doc,store}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const contents=id=>[...doc.querySelectorAll(`#${id} .content`)].map(el=>el.textContent);
+    const find=value=>[...doc.querySelectorAll('#hw-list .hw-card')].find(el=>el.querySelector('.content').textContent===value);
+    assert.deepEqual(contents('hw-list'),['A','C','B','D']);
+    assert.deepEqual(contents('reminder-list'),['R1','R2']);
+    const c=find('C'), checkbox=c.querySelector('.hw-checkbox');checkbox.focus();doc.body.scrollTop=31;
+    checkbox.click();assert.equal(doc.activeElement,checkbox);assert.equal(doc.body.scrollTop,31);
+    assert.equal(find('C'),c,'reordering keeps the same live card and checkbox');
+    assert.deepEqual(contents('hw-list'),['A','B','C','D']);
+    assert.match(doc.querySelector('#homework-sort-status').textContent,/列表後方/);
+    find('B').querySelector('.hw-checkbox').click();
+    find('D').querySelector('.hw-checkbox').click();
+    assert.deepEqual(contents('hw-list'),['A','B','D','C']);
+    assert.match(doc.querySelector('#homework-sort-status').textContent,/未完成/);
+    const firstReminder=doc.querySelector('#reminder-list .hw-checkbox');firstReminder.click();
+    assert.deepEqual(contents('reminder-list'),['R1','R2']);
+    await waitFor(()=>store.completedHomeworkMap?.[`${date}_STEAM_C_示例老師`]===true &&
+        !store.completedHomeworkMap?.[`${date}_IAE_B_示例老師`] && !store.completedHomeworkMap?.[`${date}_English_D_示例老師`]);
+    assert.deepEqual(app.errors,[]);
+});
+
+test('low performance mode persists, leaves selected motion and other saved data unchanged, and can be reversed', async t=>{
+    const completion={'fictional-existing':true};
+    const app=makePopup({store:{savedState:{motionStyle:'glass',motionSpeed:'slow',futureFlag:'fictional-kept'},completedHomeworkMap:completion}});
+    t.after(()=>app.dom.window.close());const {doc,store,window:w}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(doc.querySelector('#low-performance').checked,false);
+    assert.equal(doc.documentElement.dataset.lowPerformance,'false');
+    let animations=0;w.Element.prototype.animate=function(){animations++;return{id:'',cancel(){}};};
+    doc.querySelector('#low-performance').click();
+    assert.equal(doc.documentElement.dataset.lowPerformance,'true');
+    assert.equal(w.BetterSMSMotion.reducedMotion(),true);
+    assert.equal(w.BetterSMSMotion.play(doc.querySelector('#motion-preview-card'),{style:'glass'}).played,false);
+    assert.equal(w.BetterSMSMotion.playUI(doc.querySelector('#analysis-content')).played,false);
+    assert.equal(animations,0);
+    assert.match(doc.querySelector('#motion-status').textContent,/低性能模式已開啟/);
+    assert.equal(doc.querySelector('#motion-style').value,'glass');assert.equal(doc.querySelector('#motion-speed').value,'0');
+    await waitFor(()=>store.savedState.lowPerformance===true);
+    assert.equal(store.savedState.motionStyle,'glass');assert.equal(store.savedState.motionSpeed,'slow');
+    assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(store.completedHomeworkMap,completion);
+    const reopened=makePopup({store:clone(store)});t.after(()=>reopened.dom.window.close());
+    await waitFor(()=>reopened.doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(reopened.doc.querySelector('#low-performance').checked,true);
+    assert.equal(reopened.doc.documentElement.dataset.lowPerformance,'true');
+    assert.equal(reopened.doc.querySelector('#motion-style').value,'glass');
+    reopened.doc.querySelector('#low-performance').click();
+    await waitFor(()=>reopened.store.savedState.lowPerformance===false);
+    assert.equal(reopened.window.BetterSMSMotion.reducedMotion(),false);
+    assert.equal(reopened.store.savedState.motionStyle,'glass');assert.equal(reopened.store.savedState.motionSpeed,'slow');
+    assert.deepEqual(reopened.store.completedHomeworkMap,completion);
+    assert.deepEqual(app.errors,[]);assert.deepEqual(reopened.errors,[]);
 });

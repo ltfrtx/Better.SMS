@@ -5,7 +5,9 @@
     document.addEventListener('click', event => {
         const target = event.target instanceof Element ? event.target.closest('button') : null;
         if (!target || target.matches(':disabled') || typeof target.animate !== 'function') return;
-        if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        if (globalThis.BetterSMSMotion ? globalThis.BetterSMSMotion.reducedMotion() :
+            (document.documentElement.dataset.lowPerformance === 'true' ||
+                (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches))) return;
         // The old buttons keep their original feedback when page transitions
         // are off; newly added glass picker controls must not add motion then.
         if (document.documentElement.dataset.motionStyle === 'off' &&

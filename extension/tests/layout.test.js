@@ -7,13 +7,13 @@ const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 
-test('1.16.1 retains the toolbar action popup and declares the 800 by 600 target', () => {
+test('1.17 BugFix retains the toolbar popup and declares the 800 by 600 target', () => {
     assert.equal(manifest.action.default_popup, 'popup.html');
-    assert.equal(manifest.version, '1.16.1');
-    assert.equal(manifest.version_name, 'BetterSMS_1.16.1');
+    assert.equal(manifest.version, '1.17.0');
+    assert.equal(manifest.version_name, 'BetterSMS 1.17 BugFix');
     assert.match(html, /html\s*\{\s*width:\s*800px;\s*height:\s*600px;/);
     assert.match(html, /constrained-screen/);
-    assert.match(html, /BetterSMS_1\.16\.1/);
+    assert.match(html, /title="BetterSMS 1\.17 BugFix"/);
 });
 
 test('wide layout and stacked-mode sections keep homework and reminders distinct', () => {

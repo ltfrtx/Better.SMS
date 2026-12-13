@@ -67,7 +67,7 @@
 }
 .quick-filter-row .profile-content { top:calc(100% + 9px); right:-4px; }
 
-/* Completion stays in place and remains fully readable, without strikethrough. */
+/* Completed homework is reordered in JavaScript; both card types remain readable. */
 .hw-card .hw-header { flex-wrap:wrap; gap:6px 8px; }
 .hw-card .hw-check-title { flex:1 1 90px; min-width:0; }
 .hw-card .subject { min-width:0; overflow-wrap:anywhere; }
