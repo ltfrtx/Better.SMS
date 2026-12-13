@@ -4,6 +4,28 @@
     'use strict';
     const doc = root.document;
     const IDS = ['profile-math', 'profile-x1', 'profile-x2', 'profile-x3', 'motion-style'];
+    // Only categories already unambiguous from the user's examples are tinted.
+    // Others stay neutral until their school-specific categories are confirmed.
+    const SUBJECT_GROUPS = Object.freeze({ PHY:'science', HIST:'humanities', BAFS:'business' });
+    const GROUP_LABELS = Object.freeze({ science:'理科', humanities:'文科', business:'商科', other:'未分類', all:'全部', math:'組別' });
+    const SYMBOLS = Object.freeze({
+        science:'<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="16" cy="16" r="2"></circle><ellipse cx="16" cy="16" rx="12" ry="5" transform="rotate(45 16 16)"></ellipse><ellipse cx="16" cy="16" rx="12" ry="5" transform="rotate(-45 16 16)"></ellipse></svg>',
+        humanities:'<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 16 5l12 7M6 13h20M7 25h18M4 28h24M10 14v10M16 14v10M22 14v10"></path></svg>',
+        business:'<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 26h22M8 24v-6h4v6M15 24V13h4v11M22 24V8h4v16M6 14l6-4 5 1 8-7"></path></svg>',
+        other:'<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m16 4 10 6v12l-10 6L6 22V10l10-6Z"></path><path d="m11 16 3 3 7-7"></path></svg>',
+        all:'<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6" y="6" width="8" height="8" rx="2"></rect><rect x="18" y="6" width="8" height="8" rx="2"></rect><rect x="6" y="18" width="8" height="8" rx="2"></rect><rect x="18" y="18" width="8" height="8" rx="2"></rect></svg>',
+        math:'<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7H9l8 9-8 9h14"></path></svg>'
+    });
+    function cardPresentation(select, option) {
+        if (!select || select.id === 'motion-style' || !option) return null;
+        const value = String(option.value || '').trim();
+        const group = value.toUpperCase() === 'ALL' ? 'all' : select.id === 'profile-math' ? 'math' :
+            SUBJECT_GROUPS[value.toUpperCase()] || 'other';
+        // THS is the existing user-facing abbreviation; the native option's
+        // persisted value remains the legacy key TH.
+        const code = value.toUpperCase() === 'ALL' ? 'ALL' : value.toUpperCase() === 'TH' ? 'THS' : value;
+        return { group, code, label:GROUP_LABELS[group], icon:SYMBOLS[group] };
+    }
 
     function create() {
         const fields = new Map(), disposers = [];
@@ -34,6 +56,14 @@
             const option = item.select.options[item.select.selectedIndex];
             const value = optionLabel(option);
             item.valueNode.textContent = value;
+            const card = cardPresentation(item.select, option);
+            if (card) {
+                item.trigger.dataset.subjectGroup = card.group;
+                item.trigger.dataset.subjectShort = card.code;
+            } else {
+                delete item.trigger.dataset.subjectGroup;
+                delete item.trigger.dataset.subjectShort;
+            }
             item.trigger.disabled = item.select.disabled;
             item.trigger.setAttribute('aria-label', `${labelFor(item)}，${value}`);
             item.trigger.title = value;
@@ -104,6 +134,7 @@
         function render() {
             if (!active) return;
             heading.textContent = labelFor(active);
+            panel.dataset.picker = active.select.id === 'motion-style' ? 'motion' : 'subjects';
             list.setAttribute('aria-label', `${labelFor(active)}選項`);
             const options = [...active.select.options], selected = active.select.selectedIndex;
             list.replaceChildren();
@@ -116,7 +147,22 @@
                 const label = doc.createElement('span'); label.className = 'glass-subject-option-label'; label.textContent = optionLabel(option);
                 const check = doc.createElement('span'); check.className = 'glass-subject-check'; check.setAttribute('aria-hidden', 'true');
                 check.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 10 3.3 3.3 7.7-7.3"></path></svg>';
-                row.append(label, check); list.append(row);
+                const card = cardPresentation(active.select, option);
+                if (card) {
+                    row.classList.add('subject-game-card'); row.dataset.subjectGroup = card.group;
+                    // A single accessible option name prevents the decorative
+                    // abbreviation/category from being read a second time.
+                    row.setAttribute('aria-label', optionLabel(option));
+                    const top = doc.createElement('span'); top.className = 'subject-card-top'; top.setAttribute('aria-hidden', 'true');
+                    const category = doc.createElement('span'); category.className = 'subject-card-category'; category.textContent = card.label;
+                    top.append(category, check);
+                    const emblem = doc.createElement('span'); emblem.className = 'subject-card-emblem';
+                    emblem.setAttribute('aria-hidden', 'true'); emblem.innerHTML = card.icon;
+                    const code = doc.createElement('span'); code.className = 'subject-card-code';
+                    code.setAttribute('aria-hidden', 'true'); code.textContent = card.code;
+                    row.append(top, emblem, code, label);
+                } else row.append(label, check);
+                list.append(row);
             });
             position(); showActive();
         }
@@ -174,6 +220,8 @@
             let next = -1;
             if (event.key === 'ArrowDown') next = firstEnabled(activeIndex + 1, 1);
             else if (event.key === 'ArrowUp') next = firstEnabled(activeIndex - 1, -1);
+            else if (event.key === 'ArrowRight' && active.select.id !== 'motion-style') next = firstEnabled(activeIndex + 1, 1);
+            else if (event.key === 'ArrowLeft' && active.select.id !== 'motion-style') next = firstEnabled(activeIndex - 1, -1);
             else if (event.key === 'Home') next = firstEnabled(0, 1);
             else if (event.key === 'End') next = firstEnabled(options.length - 1, -1);
             else if (event.key === 'PageDown') next = firstEnabled(Math.min(options.length - 1, activeIndex + 5), 1);

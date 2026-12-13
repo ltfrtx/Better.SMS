@@ -4,11 +4,11 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {JSDOM}=require('jsdom');
 const code=fs.readFileSync(path.join(__dirname,'..','compact-popover.js'),'utf8');
-function make() {
+function make(options) {
     const dom=new JSDOM('<div id="anchor"><button id="trigger" aria-controls="panel">詳情</button><div id="panel"><a href="#">SMS</a></div></div><button id="outside">Outside</button>',{runScripts:'outside-only',pretendToBeVisual:true});
     const w=dom.window,d=w.document;w.eval(code);
     const anchor=d.querySelector('#anchor'), trigger=d.querySelector('#trigger'),panel=d.querySelector('#panel');
-    const popover=w.BetterSMSCompactPopover.attach(anchor,trigger,panel);
+    const popover=w.BetterSMSCompactPopover.attach(anchor,trigger,panel,options);
     return {dom,w,d,anchor,trigger,panel,popover};
 }
 
@@ -53,5 +53,28 @@ test('touch pointer does not hover; touch click opens, toggles and dismisses on 
     p.anchor.dispatchEvent(touch);assert.equal(p.panel.hidden,true);
     p.trigger.click();assert.equal(p.panel.hidden,false);p.trigger.click();assert.equal(p.panel.hidden,true);
     p.trigger.click();p.d.querySelector('#outside').dispatchEvent(new p.w.MouseEvent('pointerdown',{bubbles:true}));
+    assert.equal(p.panel.hidden,true);p.popover.destroy();p.dom.window.close();
+});
+
+
+test('transient brand line closes on mouse leave even after a mouse click, but remains keyboard accessible',()=>{
+    const p=make({transient:true});
+    p.anchor.dispatchEvent(new p.w.Event('pointerenter'));assert.equal(p.panel.hidden,false);
+    p.trigger.dispatchEvent(new p.w.MouseEvent('pointerdown',{bubbles:true,detail:1}));p.trigger.focus();
+    p.trigger.dispatchEvent(new p.w.MouseEvent('click',{bubbles:true,detail:1}));
+    p.anchor.dispatchEvent(new p.w.Event('pointerleave'));assert.equal(p.panel.hidden,true);
+    assert.equal(p.d.activeElement,p.trigger);
+    p.d.querySelector('#outside').focus();p.trigger.focus();assert.equal(p.panel.hidden,false);
+    p.trigger.dispatchEvent(new p.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.equal(p.panel.hidden,true);
+    p.trigger.click();assert.equal(p.panel.hidden,false);p.popover.destroy();p.dom.window.close();
+});
+
+test('transient brand line supports touch toggle and outside dismissal independently of hover',()=>{
+    const p=make({transient:true});
+    function touch(type){const e=new p.w.MouseEvent(type,{bubbles:true,detail:1});Object.defineProperty(e,'pointerType',{value:'touch'});p.trigger.dispatchEvent(e);}
+    touch('pointerdown');p.trigger.focus();touch('click');assert.equal(p.panel.hidden,false);
+    touch('pointerdown');touch('click');assert.equal(p.panel.hidden,true);
+    touch('pointerdown');touch('click');assert.equal(p.panel.hidden,false);
+    p.d.querySelector('#outside').dispatchEvent(new p.w.MouseEvent('pointerdown',{bubbles:true,detail:1}));
     assert.equal(p.panel.hidden,true);p.popover.destroy();p.dom.window.close();
 });

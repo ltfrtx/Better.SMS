@@ -1304,7 +1304,7 @@ test('status and detention details remain readable if compact popover enhancemen
     const app=makePopup({failCompactPopover:true,now:new Date(2026,11,10,12)});t.after(()=>app.dom.window.close());
     const d=app.doc;await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
     assert.equal(d.querySelector('#brand-title-group').classList.contains('is-fallback'),true);
-    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.17 BugFix');
+    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.18');
     assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,false);
     assert.equal(d.querySelector('#sync-info-button').getAttribute('aria-describedby'),'sync-details');
     assert.equal(d.querySelector('#sync-info-anchor').classList.contains('is-fallback'),true);
@@ -1321,7 +1321,7 @@ test('version is a real immediate hover/focus popover, with click and Escape, no
     const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
     const title=doc.querySelector('#brand-title'),anchor=doc.querySelector('#brand-title-group'),tip=doc.querySelector('#brand-version-info');
     assert.equal(title.textContent,'Better.SMS');assert.equal(title.getAttribute('title'),null);
-    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.17 BugFix');assert.equal(tip.textContent,'BetterSMS 1.17 BugFix');
+    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.18');assert.equal(tip.textContent,'BetterSMS 1.18');
     assert.equal(tip.hidden,true);anchor.dispatchEvent(new w.Event('pointerenter'));assert.equal(tip.hidden,false);
     anchor.dispatchEvent(new w.Event('pointerleave'));assert.equal(tip.hidden,true);
     title.focus();assert.equal(tip.hidden,false);assert.equal(title.getAttribute('aria-expanded'),'true');
@@ -1480,5 +1480,48 @@ test('calendar breadcrumb handles cache, failed refresh and late replies without
     failNovember=true;doc.querySelector('#calendar-refresh').click();
     await waitFor(()=>doc.querySelector('#calendar-status').classList.contains('is-error'));
     assert.equal(count(),'1 項');assert.match(doc.querySelector('#calendar-status').textContent,/保留本次上一次資料/);
+    assert.deepEqual(app.errors,[]);
+});
+
+test('homework reordering animates the live selected and displaced cards, respects motion settings and never moves reminders', async t=>{
+    const date='02/11/2026';
+    const rows=[fictionalRow(date,'MCED','A'),fictionalRow(date,'IAE','B'),fictionalRow(date,'STEAM','C'),fictionalRow(date,'English','D')];
+    const reminders=[fictionalRow(date,'MCED','R1'),fictionalRow(date,'IAE','R2')];
+    const app=makePopup({html:fictionalTables(rows,reminders),now:'2026-11-02T12:00:00',
+        store:{savedState:{motionStyle:'glass',motionSpeed:'slow'},completedHomeworkMap:{[`${date}_IAE_B_示例老師`]:true}}});
+    t.after(()=>app.dom.window.close());const {doc,window:w}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const originalRect=w.HTMLElement.prototype.getBoundingClientRect;
+    w.HTMLElement.prototype.getBoundingClientRect=function(){
+        if(this.classList.contains('hw-card')&&this.parentElement?.id==='hw-list'){
+            const i=[...this.parentElement.children].indexOf(this), top=70+i*80;
+            return {left:10,top,right:310,bottom:top+70,width:300,height:70};
+        }
+        return originalRect.call(this);
+    };
+    const calls=[];
+    w.Element.prototype.getAnimations=function(){return calls.filter(x=>x.target===this&&!x.canceled);};
+    doc.getAnimations=()=>calls.filter(x=>!x.canceled);
+    w.Element.prototype.animate=function(frames,timing){
+        const a={id:'',target:this,frames,timing,canceled:false,effect:{target:this},
+            cancel(){this.canceled=true;},addEventListener(){}};
+        calls.push(a);return a;
+    };
+    const order=()=>[...doc.querySelectorAll('#hw-list .content')].map(x=>x.textContent);
+    const find=name=>[...doc.querySelectorAll('#hw-list .hw-card')].find(x=>x.querySelector('.content').textContent===name);
+    assert.deepEqual(order(),['A','C','D','B']);
+    const card=find('C'),checkbox=card.querySelector('input');checkbox.focus();doc.body.scrollTop=23;checkbox.click();
+    assert.deepEqual(order(),['A','D','B','C']);assert.equal(find('C'),card);assert.equal(doc.activeElement,checkbox);assert.equal(doc.body.scrollTop,23);
+    const moved=calls.filter(x=>x.id==='better-sms-ui-homework-reorder');
+    assert.ok(moved.some(x=>x.target===card));assert.ok(moved.some(x=>x.target!==card));
+    assert.ok(moved.every(x=>x.timing.duration===520&&x.frames[0].transform!==x.frames[1].transform));
+    checkbox.click();assert.deepEqual(order(),['A','C','D','B']);assert.ok(moved.some(x=>x.canceled));
+    assert.ok([...doc.querySelectorAll('#hw-list .hw-card')].every(el=>el.getAnimations().filter(a=>a.id==='better-sms-ui-homework-reorder').length<=1));
+    const count=()=>calls.filter(x=>x.id==='better-sms-ui-homework-reorder').length;
+    let before=count();doc.querySelector('#reminder-list .hw-checkbox').click();assert.equal(count(),before);
+    assert.deepEqual([...doc.querySelectorAll('#reminder-list .content')].map(x=>x.textContent),['R1','R2']);
+    change(w,doc.querySelector('#motion-style'),'off');before=count();checkbox.click();assert.equal(count(),before);
+    change(w,doc.querySelector('#motion-style'),'glass');doc.querySelector('#low-performance').click();before=count();checkbox.click();assert.equal(count(),before);
+    doc.querySelector('#low-performance').click();w.matchMedia=()=>({matches:true});before=count();checkbox.click();assert.equal(count(),before);
     assert.deepEqual(app.errors,[]);
 });
