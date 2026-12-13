@@ -451,13 +451,15 @@
     .tab-beta { color: #b45309; font-size: 10px; }
     #analysis-section { border: 1px solid #dbe5ef; border-radius: 8px; background: #fff; overflow: hidden; }
     .analysis-toolbar { padding: 10px; background: #f8fcff; border-bottom: 1px solid #dbe5ef; }
-    .analysis-title { color: #0369a1; font-size: 12px; font-weight: 700; margin-bottom: 8px; }
+    .analysis-title { display:flex; align-items:center; gap:7px; color:#0369a1; font-size:12px; font-weight:700; margin-bottom:8px; }
+    .analysis-title-icon { display:grid; place-items:center; flex:none; width:26px; height:26px; color:#0674b2; background:#e6f6ff; border:1px solid #c6eafc; border-radius:8px; }
+    .analysis-title-icon svg { display:block; width:18px; height:18px; }
+    html[data-theme="dark"] .analysis-title-icon { color:#a8e2ff; background:#173952; border-color:#31617d; }
     .analysis-toolbar .date-filter-group { margin-bottom: 8px; }
     .analysis-toolbar .custom-date-row { margin: 0; }
     .analysis-date-box { margin-bottom: 0; }
     .analysis-filter-help { margin: 6px 0 0; color: #64748b; font-size: 10px; line-height: 1.45; }
     .analysis-content { padding: 10px; }
-    .analysis-scope { margin: 0 0 8px; color: #64748b; font-size: 10px; line-height: 1.5; }
     .analysis-empty { padding: 20px 8px; border-radius: 6px; background: #f8fafc; text-align: center; color: #64748b; font-size: 11px; line-height: 1.5; }
     .analysis-hero { padding: 10px; border-radius: 8px; background: #eff8ff; border: 1px solid #d5edfb; }
     .analysis-hero-label { font-size: 10px; color: #475569; font-weight: 600; }
@@ -539,7 +541,7 @@
       .analysis-donut { width: 140px; height: 140px; flex: 0 0 140px; }
       .analysis-legend { max-height: 180px; }
       .analysis-legend-label, .analysis-legend-label small, .analysis-day-date, .analysis-task-title { font-size: 12px; }
-      .analysis-scope, .analysis-hero-label, .analysis-hero-note, .analysis-metric small,
+      .analysis-hero-label, .analysis-hero-note, .analysis-metric small,
       .analysis-alert, .analysis-note, .analysis-insight, .analysis-day-total, .analysis-task-content,
       .analysis-task-date, .analysis-task-warning { font-size: 11px; }
     }
@@ -582,7 +584,7 @@
     html[data-theme="dark"] .chevron-icon, html[data-theme="dark"] .tab-count,
     html[data-theme="dark"] .profile-help, html[data-theme="dark"] .settings-help,
     html[data-theme="dark"] .layout-choice small, html[data-theme="dark"] .analysis-filter-help,
-    html[data-theme="dark"] .analysis-scope, html[data-theme="dark"] .analysis-hero-note,
+    html[data-theme="dark"] .analysis-hero-note,
     html[data-theme="dark"] .analysis-metric small, html[data-theme="dark"] .analysis-legend-label small,
     html[data-theme="dark"] .analysis-task-date, html[data-theme="dark"] .dev-mode-state,
     html[data-theme="dark"] .dev-help, html[data-theme="dark"] .footer,
@@ -645,7 +647,6 @@
     .calendar-month-controls { display:flex; align-items:center; gap:6px; margin-top:9px; }
     .calendar-month-controls input { min-width:0; border:1px solid #cbd5e1; border-radius:5px; padding:5px 7px; background:#fff; color:#334155; }
     .calendar-month-controls button { min-height:32px; }
-    .calendar-help { margin:8px 0 0; font-size:10px; color:#64748b; line-height:1.5; }
     .calendar-status { margin:10px 10px 0; color:#64748b; font-size:11px; overflow-wrap:anywhere; }
     .calendar-status.is-error { color:#92400e; padding:7px 8px; border:1px solid #fde68a; background:#fffbeb; border-radius:6px; }
     .calendar-content { padding:10px; }
@@ -695,7 +696,7 @@
     html[data-theme="dark"] .calendar-toolbar, html[data-theme="dark"] .calendar-mode, html[data-theme="dark"] .calendar-empty { background:#1b2b40; border-color:#34475f; }
     html[data-theme="dark"] .calendar-mode button { color:#b5c6d8; } html[data-theme="dark"] .calendar-mode button[aria-pressed="true"] { background:#2a425d; color:#b8e8ff; }
     html[data-theme="dark"] .calendar-month-controls input { background:#1b2b40; border-color:#4b5e76; color:#e4eef8; }
-    html[data-theme="dark"] .calendar-help,html[data-theme="dark"] .calendar-status,html[data-theme="dark"] .calendar-summary,html[data-theme="dark"] .calendar-author,html[data-theme="dark"] .calendar-closure { color:#b4c5d5; }
+    html[data-theme="dark"] .calendar-status,html[data-theme="dark"] .calendar-summary,html[data-theme="dark"] .calendar-author,html[data-theme="dark"] .calendar-closure { color:#b4c5d5; }
     html[data-theme="dark"] .calendar-cell.is-outside,html[data-theme="dark"] .calendar-cell.is-non-school { background:#1b2b40; color:#b4c5d5; }
     html[data-theme="dark"] .calendar-agenda-item,html[data-theme="dark"] .calendar-grid,html[data-theme="dark"] .calendar-dialog-header { border-color:#40516a; }
     html[data-theme="dark"] .calendar-agenda-notes { color:#d6e4ef; }
@@ -746,13 +747,42 @@
     html[data-theme="dark"] .calendar-tab-beta, html[data-theme="dark"] .calendar-beta-note span:first-child { color:#ffe0a1; background:#5a401b; }
     html[data-theme="dark"] .calendar-beta-note { color:#f4d39b; }
 
+    /* Light feedback without changing any tab or data logic. */
+    @keyframes better-sms-panel-in {
+      from { opacity:.72; transform:translateY(6px); }
+      to { opacity:1; transform:translateY(0); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      button:not(:disabled), .date-summary, .profile-summary {
+        transition:transform .14s cubic-bezier(.2,.7,.3,1), background-color .18s ease,
+          color .18s ease, border-color .18s ease, box-shadow .18s ease;
+      }
+      button:not(:disabled):active { transform:scale(.97); }
+      .date-summary:active, .profile-summary:active { transform:scale(.99); }
+      .list-section:not([hidden]), #analysis-section:not([hidden]), #calendar-section:not([hidden]) {
+        animation:better-sms-panel-in .24s cubic-bezier(.2,.7,.3,1);
+      }
+    }
+    @media (hover:hover) {
+      .list-tab:not([aria-selected="true"]):hover, .calendar-mode button:not([aria-pressed="true"]):hover {
+        color:#0369a1; background:rgba(255,255,255,.62);
+      }
+      html[data-theme="dark"] .list-tab:not([aria-selected="true"]):hover,
+      html[data-theme="dark"] .calendar-mode button:not([aria-pressed="true"]):hover {
+        color:#c9ebff; background:rgba(96,165,210,.13);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important; scroll-behavior:auto !important; }
+    }
+
   </style>
 </head>
 <body>
   <div class="header">
     <div class="header-title-group">
       <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.11.0</div>
+      <div class="author">BetterSMS_1.12.0</div>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -861,7 +891,7 @@
   </div>
   <section id="analysis-section" role="tabpanel" aria-labelledby="tab-analysis" hidden>
     <div class="analysis-toolbar">
-      <div class="analysis-title">◉ 功課時間分析</div>
+      <div class="analysis-title"><span class="analysis-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.3"></circle><path d="M10.5 6.5v4.4l2.8 1.7"></path><path d="M17 19.6v-2.8M19.6 19.6v-4.6M22.2 19.6v-6.4"></path></svg></span><span>功課時間分析</span></div>
       <details class="date-box analysis-date-box" id="analysis-date-accordion">
         <summary class="date-summary">
           <span>日期篩選 <span id="analysis-date-summary" class="date-current">全部已載入</span></span>
@@ -904,7 +934,6 @@
         <button id="calendar-next" class="small-button" type="button" aria-label="下個月">›</button>
         <button id="calendar-refresh" class="small-button" type="button">重新載入</button>
       </div>
-      <p class="calendar-help">以所選月份顯示；小測跟選科設定，不受功課日期篩選影響。資料由 SMS 唯讀取得。</p>
     </div>
     <p id="calendar-status" class="calendar-status" role="status" aria-live="polite"></p>
     <div id="calendar-content" class="calendar-content"></div>
@@ -938,8 +967,7 @@
     <hr class="settings-divider">
     <div class="settings-label"><label for="fetch-from-date">SMS 載入起始日期</label></div>
     <div class="settings-date"><input id="fetch-from-date" type="date"><button id="apply-from-date" class="small-button" type="button">載入</button></div>
-    <p class="settings-help">SMS 只返回這天及之後的資料。若篩選更早日期，會自動往前載入。下個上學天只跳過週末，未計算假期。</p>
-    <p class="settings-help">資料及設定儲存在此瀏覽器；請勿與他人共用已登入的帳戶。</p>
+    <p class="settings-help">從此日期起載入；選較早日期時會自動更新。</p>
     <hr class="settings-divider">
     <details class="dev-tools" id="developer-tools">
       <summary class="dev-summary">
@@ -1002,5 +1030,6 @@
   <script src="calendar-ui.js"></script>
   <script src="popup.js"></script>
   <script src="tutorial.js"></script>
+  <script src="ui-feedback.js"></script>
 </body>
 </html>

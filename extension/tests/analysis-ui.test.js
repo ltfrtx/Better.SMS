@@ -21,7 +21,7 @@ test('renders donut, per-subject legend, task details and a real cross-day estim
     assert.equal(target.querySelector('#analysis-total').textContent, '1 小時 30 分鐘');
     assert.equal(target.querySelectorAll('.analysis-arc').length, 2);
     assert.equal(target.querySelectorAll('.analysis-task').length, 2);
-    assert.match(target.querySelector('.analysis-scope').textContent, /下星期.*不含提醒/);
+    assert.equal(target.querySelector('.analysis-scope'), null);
     assert.match(target.querySelector('.analysis-insight').textContent, /Math/);
     dom.window.close();
 });

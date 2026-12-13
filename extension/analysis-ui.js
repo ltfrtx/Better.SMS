@@ -136,8 +136,6 @@
         const previousOpen = new Map(Array.from(container.querySelectorAll('details.analysis-day')).map(node => [node.dataset.analysisDate, node.open]));
         container.replaceChildren();
         container.__analysisRecords = null;
-        const scope = element('p', 'analysis-scope', `範圍：${options.filterLabel || '全部已載入'} · 只計未完成功課，不含提醒`);
-        container.appendChild(scope);
         if (!options.dataAvailable) {
             container.appendChild(element('div', 'analysis-empty', '尚未成功載入 SMS 資料，暫時無法分析。'));
             return;
