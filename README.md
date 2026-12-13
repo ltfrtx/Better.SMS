@@ -18,19 +18,5 @@
 ---
 
 
-## 開發與測試
-
-源碼及測試位於 [`extension/`](extension/)。需要 Node.js 和 npm：
-
-```sh
-cd extension
-npm ci
-npm run check
-npm test
-```
-
-完整功能、使用限制及更新方法請參閱[使用指南](docs/guide.md)。
-
----
 
 [MIT License](LICENSE) · [查看版本更新](https://github.com/ltfrtx/Better.SMS/releases)
