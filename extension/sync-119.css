@@ -1,0 +1,36 @@
+/* 1.19: inline first-run choice and compact local token controls. */
+.sync-setup {
+  margin: 8px 0 10px; padding: 12px; border: 1px solid #beddeb; border-radius: 12px;
+  color: #21465e; background: linear-gradient(145deg, #fbfeff, #edf8ff);
+  box-shadow: 0 4px 14px rgba(20,100,145,.06); font-size: 12px;
+}
+.sync-setup h3 { margin: 0 0 5px; color: #154e70; font-size: 14px; }
+.sync-setup p { margin: 5px 0; line-height: 1.5; }
+.sync-setup .sync-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; border: 0; padding: 0; margin: 8px 0; }
+.sync-setup .sync-choices label { display: flex; gap: 7px; align-items: flex-start; padding: 8px; border: 1px solid #cfe4ef; border-radius: 8px; background: rgba(255,255,255,.8); cursor: pointer; }
+.sync-setup .sync-choices input { flex: none; margin: 2px 0 0; accent-color: #0284c7; }
+.sync-setup .sync-choices strong, .sync-setup .sync-choices small { display: block; }
+.sync-setup .sync-choices small { margin-top: 2px; color: #577389; line-height: 1.4; }
+.sync-setup .sync-setup-actions, .api-token-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.sync-setup .sync-setup-actions { justify-content: flex-end; margin-top: 8px; }
+.sync-token-fields { margin: 8px 0; padding: 9px; border: 1px solid #d6e8f2; border-radius: 8px; background: rgba(255,255,255,.65); }
+.sync-token-fields summary { cursor: pointer; font-weight: 700; color: #315f78; }
+.api-token-input { display: block; width: 100%; box-sizing: border-box; min-width: 0; margin: 5px 0 7px; padding: 8px; border: 1px solid #bdd2df; border-radius: 7px; color: #163348; background: #fff; }
+.api-remember { display: flex; gap: 6px; align-items: flex-start; line-height: 1.45; color: #425e71; }
+.api-remember input { flex: none; margin-top: 2px; accent-color: #0284c7; }
+.api-token-status, .sync-setup-note { margin: 6px 0 0; color: #526f82; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.api-token-status.is-error, .sync-setup-note.is-error { color: #a12d1f; }
+.sync-preference { width: 100%; padding: 7px; border: 1px solid #bdd2df; border-radius: 7px; background: #fff; color: #163348; }
+.sync-setup .small-button:disabled { opacity: .5; cursor: not-allowed; }
+html[data-theme="dark"] .sync-setup { color: #d6ecfa; background: #1d3548; border-color: #3f647c; }
+html[data-theme="dark"] .sync-setup h3 { color: #d4f1ff; }
+html[data-theme="dark"] .sync-setup .sync-choices label, html[data-theme="dark"] .sync-token-fields { background: #233f54; border-color: #41657a; }
+html[data-theme="dark"] .sync-setup .sync-choices small, html[data-theme="dark"] .api-remember,
+html[data-theme="dark"] .api-token-status, html[data-theme="dark"] .sync-setup-note { color: #bcd4e3; }
+html[data-theme="dark"] .sync-token-fields summary { color: #c8e7f7; }
+html[data-theme="dark"] .api-token-input, html[data-theme="dark"] .sync-preference { color: #ecf9ff; background: #142e40; border-color: #517288; }
+html[data-theme="dark"] .api-token-status.is-error, html[data-theme="dark"] .sync-setup-note.is-error { color: #ffc4b7; }
+@media (max-width: 370px) { .sync-setup .sync-choices { grid-template-columns: 1fr; } }
+@media (forced-colors: active) {
+  .sync-setup, .sync-setup .sync-choices label, .sync-token-fields { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+}

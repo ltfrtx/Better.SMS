@@ -907,13 +907,15 @@
   <link rel="stylesheet" href="ui-motion.css">
   <link rel="stylesheet" href="subject-cards.css">
   <link rel="stylesheet" href="compact-refinements.css">
+  <link rel="stylesheet" href="quick-filter-1182.css">
+  <link rel="stylesheet" href="sync-119.css">
 </head>
 <body>
   <div class="header">
     <div class="header-main">
       <div id="brand-title-group" class="header-title-group">
-        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.18.1" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
-        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.18.1</div>
+        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.19.2" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
+        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.19.2</div>
       </div>
       <nav id="header-breadcrumb" class="header-breadcrumb" aria-label="目前頁面">
         <span class="breadcrumb-brand">BetterSMS</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
@@ -925,30 +927,52 @@
     <div id="sync-info-anchor" class="sync-info-anchor">
       <button id="sync-info-button" class="sync-info-button" type="button" aria-controls="sync-details" aria-expanded="true">
         <span id="sync-status" class="sync-badge pending" role="status" aria-live="polite">等待 SMS 頁面</span>
+        <span id="sync-warning-indicator" class="sync-warning-indicator" aria-hidden="true" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6 18 17H2zM10 7v4.5M10 14.1v.1"/></svg><span id="sync-warning-count"></span></span>
         <svg class="sync-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 8 4.5 4.5L14.5 8"></path></svg>
       </button>
-      <div id="sync-details" class="sync-details" role="region" aria-label="同步詳情">
-        <strong class="sync-details-heading">同步詳情</strong>
+      <span id="sync-warning-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></span>
+      <div id="sync-details" class="sync-details" role="region" aria-label="同步詳情及警告">
+        <strong class="sync-details-heading">同步詳情及警告</strong>
         <p id="sync-detail-status">等待 SMS 頁面。</p>
         <p id="last-updated" class="update-time">最後更新：尚未同步</p>
         <p id="source-date" class="source-date">尚未載入資料</p>
+        <div id="sync-message" class="sync-warning-groups" hidden></div>
         <a id="open-sms" href="https://sms.twghlkss.edu.hk/student/records.php?feature=homework" target="_blank" rel="noopener noreferrer">開啟 SMS ↗</a>
       </div>
     </div>
       <button id="refresh" class="small-button sync-refresh" type="button" title="重新整理 SMS 資料" aria-label="重新整理 SMS 資料"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.1 8A6.3 6.3 0 0 0 5.5 5.3L3.7 7.1M3.7 3.9v3.2h3.2M3.9 12a6.3 6.3 0 0 0 10.6 2.7l1.8-1.8m0 3.2v-3.2h-3.2"></path></svg><span>刷新</span></button>
     </div>
   </div>
-  <div id="sync-message" class="message" role="status" hidden></div>
+  <section id="sync-setup" class="sync-setup" aria-labelledby="sync-setup-title" hidden>
+    <h3 id="sync-setup-title">選擇同步方式</h3>
+    <p>選一次，之後可在設定更改；未選擇前暫用原本的網頁同步。</p>
+    <fieldset class="sync-choices" aria-label="同步優先次序">
+      <label><input type="radio" name="sync-setup-choice" value="api"><span><strong>API 優先</strong><small>不可用時改用 SMS 網頁</small></span></label>
+      <label><input type="radio" name="sync-setup-choice" value="html"><span><strong>網頁優先</strong><small>不可用時嘗試 API</small></span></label>
+    </fieldset>
+    <details class="sync-token-fields" id="setup-token-details">
+      <summary>輸入唯讀 API 權杖（可稍後設定）</summary>
+      <label for="setup-api-token">學校 SMS 的唯讀 API 權杖</label>
+      <input id="setup-api-token" class="api-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="只輸入權杖，不加 Bearer">
+      <label class="api-remember"><input id="setup-api-remember" type="checkbox"><span>記住在此 Chrome 設定檔（非加密密碼庫）</span></label>
+      <p class="sync-setup-note">不勾選時只在目前瀏覽器工作階段保留。請確認權杖與 SMS 登入屬同一班別。</p>
+    </details>
+    <p class="sync-setup-note">留堂仍使用已登入的 SMS 網頁。已有設定和勾選會保留。</p>
+    <p id="sync-setup-status" class="sync-setup-note" role="status" aria-live="polite"></p>
+    <div class="sync-setup-actions"><button id="sync-setup-confirm" class="small-button" type="button" disabled>儲存選擇</button></div>
+  </section>
 
 
 
   <div class="quick-filter-row">
-  <details class="date-box" id="date-accordion">
-    <summary class="date-summary">
-      <span class="quick-date-label">日期 <span id="date-filter-summary" class="date-current">全部已載入</span></span>
-      <span class="chevron-icon" aria-hidden="true">▼</span>
-    </summary>
+    <details class="date-box" id="date-accordion">
+      <summary class="date-summary" aria-controls="quick-filter-panel" aria-expanded="false">
+        <span class="quick-date-label">日期及選科 <span id="date-filter-summary" class="date-current">全部已載入</span><span id="profile-summary-tag" class="visually-hidden">全部組別（未設定）</span></span>
+        <span class="chevron-icon" aria-hidden="true">▼</span>
+      </summary>
+      <div class="quick-filter-panel" id="quick-filter-panel">
     <div class="date-content">
+      <h3 class="quick-filter-section-title">日期篩選</h3>
       <div class="date-filter-group" aria-label="日期篩選">
         <button type="button" class="date-btn active" data-date-filter="ALL">全部已載入</button>
         <button type="button" class="date-btn" data-date-filter="TODAY">今天</button>
@@ -963,14 +987,6 @@
         <button id="apply-custom-date" class="small-button" type="button">查看該日</button>
       </div>
     </div>
-  </details>
-
-  <details class="profile-box" id="profile-accordion">
-    <summary class="profile-summary" aria-label="選科設定" aria-controls="profile-menu" aria-expanded="false" title="選科設定">
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.75h12a1.5 1.5 0 0 1 1.5 1.5v11.5A1.5 1.5 0 0 1 19 19.25H7a3 3 0 0 1-3-3v-8.5a3 3 0 0 1 3-3Z"/><path d="M7 4.75v14.5M10 9h7M10 12.5h5M10 16h4"/></svg>
-      <span class="quick-profile-label" aria-hidden="true">選科</span>
-      <span id="profile-summary-tag" class="profile-tag visually-hidden">全部組別（未設定）</span>
-    </summary>
     <div class="profile-content" id="profile-menu">
       <h3 class="profile-panel-title">選科設定</h3>
       <div class="profile-grid">
@@ -1013,7 +1029,8 @@
 
       </div>
     </div>
-  </details>
+      </div>
+    </details>
   </div>
 
   <svg class="liquid-definitions" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
@@ -1096,6 +1113,25 @@
   <button id="settings-button" class="settings-button" type="button" aria-label="Better.SMS 設定" aria-controls="settings-panel" aria-haspopup="dialog" aria-expanded="false" title="Better.SMS 設定"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10m4 0h2M4 12h3m4 0h9M4 17h9m4 0h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
   <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Better.SMS 設定" hidden>
     <div class="settings-header"><h3>Better.SMS 設定</h3><button id="settings-close" class="settings-close" type="button" aria-label="關閉設定">×</button></div>
+    <fieldset class="sync-settings">
+      <legend>同步方式</legend>
+      <label for="sync-preference">優先來源</label>
+      <select id="sync-preference" class="sync-preference">
+        <option value="html">SMS 網頁優先 → API 備援</option>
+        <option value="api">API 優先 → SMS 網頁備援</option>
+      </select>
+      <p class="settings-help">首選失敗或範圍不足時才使用另一來源；留堂只使用網頁。</p>
+      <details class="sync-token-fields" id="settings-token-details">
+        <summary>唯讀 API 權杖</summary>
+        <label for="settings-api-token">輸入或更換權杖</label>
+        <input id="settings-api-token" class="api-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="只輸入權杖，不加 Bearer">
+        <label class="api-remember"><input id="settings-api-remember" type="checkbox"><span>記住在此 Chrome 設定檔（非加密密碼庫）</span></label>
+        <p class="settings-help">不勾選時只在目前瀏覽器工作階段保留。請確認權杖和登入 SMS 的帳號屬同一班別。</p>
+        <div class="api-token-actions"><button id="save-api-token" class="small-button" type="button">儲存權杖</button><button id="delete-api-token" class="small-button" type="button">刪除權杖</button></div>
+        <p id="api-token-status" class="api-token-status" role="status" aria-live="polite">尚未設定 API 權杖。</p>
+      </details>
+    </fieldset>
+    <hr class="settings-divider">
     <div class="tutorial-replay-row">
       <div class="tutorial-replay-copy"><strong>新手教程</strong><small>認識介面，隨時可以重看。</small></div>
       <button id="tutorial-replay" class="small-button" type="button">重看新手教程</button>
@@ -1147,6 +1183,13 @@
     <div class="settings-label"><label for="fetch-from-date">SMS 載入起始日期</label></div>
     <div class="settings-date"><input id="fetch-from-date" type="date"><button id="apply-from-date" class="small-button" type="button">載入</button></div>
     <p class="settings-help">從此日期起載入；選較早日期時會自動更新。</p>
+    <hr class="settings-divider">
+    <fieldset class="ipad-transfer">
+      <legend>匯出到 iPad</legend>
+      <button id="export-ipad" class="small-button" type="button">下載 iPad 私人檔案</button>
+      <p class="settings-help">一次性複製目前已載入的功課、提醒、勾選及選科，不含權杖。檔案含私人資料，請只透過私人方式傳送；不會雙向同步，小測與留堂需在 iPad 重新載入。</p>
+      <p id="ipad-export-status" class="settings-help" role="status" aria-live="polite"></p>
+    </fieldset>
     <hr class="settings-divider">
     <details class="dev-tools" id="developer-tools">
       <summary class="dev-summary">
@@ -1201,6 +1244,10 @@
   <script src="homework-parser.js"></script>
   <script src="sms-document.js"></script>
   <script src="sms-client.js"></script>
+  <script src="api-client.js"></script>
+  <script src="completion-bridge.js"></script>
+  <script src="token-vault.js"></script>
+  <script src="sync-service.js"></script>
   <script src="subject-filter.js"></script>
   <script src="analysis-utils.js"></script>
   <script src="analysis-ui.js"></script>

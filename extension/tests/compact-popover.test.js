@@ -78,3 +78,11 @@ test('transient brand line supports touch toggle and outside dismissal independe
     p.d.querySelector('#outside').dispatchEvent(new p.w.MouseEvent('pointerdown',{bubbles:true,detail:1}));
     assert.equal(p.panel.hidden,true);p.popover.destroy();p.dom.window.close();
 });
+
+test('a reported action error can open the status panel without moving keyboard focus',()=>{
+    const p=make(),outside=p.d.querySelector('#outside');outside.focus();
+    p.popover.open();assert.equal(p.panel.hidden,false);assert.equal(p.d.activeElement,outside);
+    assert.equal(p.trigger.getAttribute('aria-expanded'),'true');
+    p.popover.close();assert.equal(p.panel.hidden,true);assert.equal(p.d.activeElement,outside);
+    p.popover.destroy();p.dom.window.close();
+});

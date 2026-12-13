@@ -113,9 +113,9 @@
             const width = Math.min(root.innerWidth || 800, doc.documentElement.clientWidth || root.innerWidth || 800);
             const height = Math.min(root.innerHeight || 600, doc.documentElement.clientHeight || root.innerHeight || 600);
             const rect = trigger.getBoundingClientRect(), gap = 8;
-            panel.style.maxHeight = '';
             // The motion settings keep their existing position and appearance.
             if (active.select.id === 'motion-style') {
+                panel.style.maxHeight = '';
                 const box = panel.getBoundingClientRect();
                 const left = Math.max(gap, Math.min(rect.left, width - box.width - gap));
                 const below = height - rect.bottom - gap, above = rect.top - gap;
@@ -126,7 +126,18 @@
             }
             const profile = doc.getElementById('profile-menu');
             const bounds = profile && profile.getBoundingClientRect();
-            const abovePanel = bounds ? Math.max(0, bounds.top - gap * 2) : 0;
+            // First-run setup may push this panel far down the scrollable popup.
+            // When the user scrolls back up to close the disclosure, never put
+            // the floating options over its visible summary or sticky header.
+            const header = doc.querySelector('.header');
+            const summary = doc.querySelector('#date-accordion > summary');
+            const headerRect = header && header.getBoundingClientRect();
+            const summaryRect = summary && summary.getBoundingClientRect();
+            const headerBottom = headerRect ? Math.max(0, headerRect.bottom) : 0;
+            const summaryBottom = summaryRect && summaryRect.bottom > headerBottom && summaryRect.top < rect.top
+                ? summaryRect.bottom : 0;
+            const minTop = Math.min(Math.max(gap, height - gap - 50), Math.max(gap, headerBottom + gap, summaryBottom + gap));
+            const abovePanel = bounds ? Math.max(0, bounds.top - gap - minTop) : 0;
             const belowPanel = bounds ? Math.max(0, height - bounds.bottom - gap * 2) : 0;
             // Avoid covering the other selectors in multi-row layouts when
             // there is enough room outside the subject panel for a useful list.
@@ -134,16 +145,20 @@
             const topEdge = keepClear ? bounds.top : rect.top;
             const bottomEdge = keepClear ? bounds.bottom : rect.bottom;
             const below = Math.max(0, height - gap * 2 - bottomEdge);
-            const above = Math.max(0, topEdge - gap * 2);
+            const above = Math.max(0, topEdge - gap - minTop);
             const naturalHeight = Math.min(322, list.scrollHeight + 16);
             const useAbove = below < Math.min(naturalHeight, 260) && above > below;
             const available = useAbove ? above : below;
             const overlap = available < 78;
-            panel.style.maxHeight = `${Math.max(50, Math.min(322, overlap ? height - gap * 2 : available))}px`;
+            // Do not temporarily remove maxHeight here. A scroll event inside a
+            // short list calls position(); expanding it even for one layout pass
+            // resets its scrollTop and makes lower options impossible to reach.
+            const maxHeight = `${Math.max(50, Math.min(322, overlap ? height - minTop - gap : available))}px`;
+            if (panel.style.maxHeight !== maxHeight) panel.style.maxHeight = maxHeight;
             const box = panel.getBoundingClientRect();
             const left = Math.max(gap, Math.min(rect.left, width - box.width - gap));
-            const wantedTop = overlap ? gap : useAbove ? topEdge - gap - box.height : bottomEdge + gap;
-            const top = Math.max(gap, Math.min(wantedTop, height - box.height - gap));
+            const wantedTop = overlap ? minTop : useAbove ? topEdge - gap - box.height : bottomEdge + gap;
+            const top = Math.max(minTop, Math.min(wantedTop, height - box.height - gap));
             panel.style.left = `${Math.round(left)}px`; panel.style.top = `${Math.round(top)}px`;
             panel.dataset.placement = useAbove && !overlap ? 'above' : 'below';
         }
@@ -281,7 +296,7 @@
             () => doc.removeEventListener('pointerdown', onOutside, true), () => doc.removeEventListener('focusin', onFocus, true),
             () => root.removeEventListener('resize', position), () => doc.removeEventListener('scroll', position, true));
         try {
-            const profile = doc.getElementById('profile-menu');
+            const profile = doc.getElementById('quick-filter-panel');
             if (profile) {
                 ambient = doc.createElement('div'); ambient.className = 'subject-ambient';
                 ambient.setAttribute('aria-hidden', 'true');

@@ -12,9 +12,9 @@
             target: null
         },
         {
-            title: '先連接 SMS',
-            description: '移到或點擊同步狀態，可查看載入範圍及最後更新，亦可開啟 SMS；旁邊的刷新按鈕可重新整理。',
-            hint: '教程不會替你登入或按下按鈕。',
+            title: '選擇同步方式',
+            description: '首次或更新後可選網頁或 API 優先，稍後亦可在設定更改。移到或點擊同步狀態，可查看來源、載入範圍及分類警告；有警告時會顯示小警號。',
+            hint: '網頁及留堂需要登入 SMS；教程不會替你登入、輸入權杖或按下同步按鈕。',
             target: '.sync-actions'
         },
         {
@@ -153,22 +153,27 @@
     }
 
     function displaySaveWarning() {
-        const notice = $('tutorial-notice');
-        notice.textContent = '未能記住教程選擇，下次開啟時可能會再次顯示。';
-        notice.hidden = false;
+        const text = '未能記住教程選擇，下次開啟時可能會再次顯示。';
+        if (globalThis.BetterSMSWarnings) globalThis.BetterSMSWarnings.report('tutorial', '新手教程', text);
+        else { // Standalone fallback if the popup warning center did not load.
+            const notice = $('tutorial-notice'); notice.textContent = text; notice.hidden = false;
+        }
+    }
+    function clearSaveWarning() {
+        if (globalThis.BetterSMSWarnings) globalThis.BetterSMSWarnings.clear('tutorial');
     }
 
     function saveDismissed() {
         const directFallback = () => {
             try {
                 chrome.storage.local.set({ [KEY]: 'done' }, () => {
-                    if (chrome.runtime.lastError) displaySaveWarning();
+                    if (chrome.runtime.lastError) displaySaveWarning(); else clearSaveWarning();
                 });
             } catch (_error) { displaySaveWarning(); }
         };
         try {
             chrome.runtime.sendMessage({ type: DISMISS_MESSAGE }, response => {
-                if (chrome.runtime.lastError || !response || !response.ok) directFallback();
+                if (chrome.runtime.lastError || !response || !response.ok) directFallback(); else clearSaveWarning();
             });
         } catch (_error) { directFallback(); }
     }
@@ -212,7 +217,8 @@
     document.body.addEventListener('scroll', placeGuide, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
         const observer = new ResizeObserver(placeGuide);
-        observer.observe($('sync-message'));
+        const header = document.querySelector('.header');
+        if (header) observer.observe(header);
     }
 
     // Subscribe before the initial read: an install/update event can complete

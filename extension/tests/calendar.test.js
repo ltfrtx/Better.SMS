@@ -168,8 +168,8 @@ test('month navigation and six-week calendars work across year boundaries', () =
 
 test('visible HTML contains a compact accessible subject icon, calendar and non-beta analysis', () => {
     const d = doc(fs.readFileSync(path.join(root,'popup.html'),'utf8'));
-    assert.ok(d.querySelector('#profile-accordion summary svg'));
-    assert.equal(d.querySelector('#profile-accordion summary').getAttribute('aria-label'), '選科設定');
+    assert.match(d.querySelector('#date-accordion summary').textContent, /日期及選科/);
+    assert.equal(d.querySelector('#date-accordion summary').getAttribute('aria-controls'), 'quick-filter-panel');
     assert.equal(d.querySelector('#profile-x2 option[value="TH"]').textContent, 'THS (CLY)');
     for (const id of ['tab-calendar','calendar-detention','calendar-quiz','calendar-month','calendar-dialog']) assert.ok(d.getElementById(id));
     assert.ok(d.querySelector('#settings-button svg'));
@@ -196,8 +196,8 @@ test('subject menu shows Group labels and all complete names with the correct te
             assert.equal(label.match(/\(([A-Z]+)\)$/)[1],Filter.ELECTIVES[group][value]);
         }
     }
-    assert.equal(d.querySelector('#profile-accordion .profile-help'),null);
-    assert.doesNotMatch(d.querySelector('#profile-accordion').textContent,/自動包含|不修讀 M1|一律顯示|無法辨識/);
+    assert.equal(d.querySelector('#profile-menu .profile-help'),null);
+    assert.doesNotMatch(d.querySelector('#profile-menu').textContent,/自動包含|不修讀 M1|一律顯示|無法辨識/);
 });
 
 test('calendar has no obsolete status labels and its controls remain present', () => {

@@ -9,11 +9,11 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'u
 
 test('1.18 retains the toolbar popup and declares the 800 by 600 target', () => {
     assert.equal(manifest.action.default_popup, 'popup.html');
-    assert.equal(manifest.version, '1.18.1');
-    assert.equal(manifest.version_name, 'BetterSMS 1.18.1');
+    assert.equal(manifest.version, '1.19.2');
+    assert.equal(manifest.version_name, 'BetterSMS 1.19.2');
     assert.match(html, /html\s*\{\s*width:\s*800px;\s*height:\s*600px;/);
     assert.match(html, /constrained-screen/);
-    assert.match(html, /id="brand-version-info"[^>]*>BetterSMS 1\.18/);
+    assert.match(html, /id="brand-version-info"[^>]*>BetterSMS 1\.19/);
 });
 
 test('wide layout and stacked-mode sections keep homework and reminders distinct', () => {
@@ -47,7 +47,7 @@ test('header is sticky and student name selector is removed while four subjects 
     const dom = new JSDOM(html);
     const doc = dom.window.document;
     assert.equal(doc.querySelector('#profile-student'), null);
-    assert.doesNotMatch(doc.querySelector('#profile-accordion').textContent, /選擇學生姓名/);
+    assert.doesNotMatch(doc.querySelector('#profile-menu').textContent, /選擇學生姓名/);
     for (const id of ['profile-math', 'profile-x1', 'profile-x2', 'profile-x3']) {
         assert.ok(doc.getElementById(id), `missing ${id}`);
     }

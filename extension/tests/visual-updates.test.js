@@ -10,8 +10,8 @@ function document() { return new JSDOM(html).window.document; }
 
 test('settings keeps a short useful loading hint without the removed paragraphs', () => {
     const doc = document(), settings = doc.querySelector('#settings-panel');
-    assert.equal(settings.querySelectorAll('.settings-help').length, 1);
-    assert.match(settings.querySelector('.settings-help').textContent, /較早日期/);
+    assert.ok([...settings.querySelectorAll('.settings-help')].some(node => /較早日期/.test(node.textContent)));
+    assert.match(settings.textContent, /非加密密碼庫/);
     for (const removed of ['SMS 只返回這天及之後的資料', '資料及設定儲存在此瀏覽器', '請勿與他人共用']) {
         assert.equal(settings.textContent.includes(removed), false);
     }

@@ -78,11 +78,12 @@
         return legend;
     }
 
-    function makeTaskList(rows) {
+    function makeTaskList(rows, centralWarnings = false) {
         const list = element('ul', 'analysis-task-list');
         rows.forEach(row => {
             const task = row.task;
             const item = element('li', 'analysis-task');
+            if (Number.isInteger(task.__warningIndex)) { item.dataset.analysisWarningIndex = String(task.__warningIndex); item.tabIndex = -1; }
             const title = element('div', 'analysis-task-title');
             title.append(element('strong', '', row.subject), element('span', 'analysis-task-duration',
                 row.minutes === null ? '時間未明' : analysis.formatDuration(row.minutes)));
@@ -90,13 +91,13 @@
             if (task.content) item.appendChild(element('div', 'analysis-task-content', task.content));
             const teacher = task.teacher && task.teacher !== '無' ? ` · 老師：${task.teacher}` : '';
             item.appendChild(element('small', 'analysis-task-date', `SMS 日期：${task.date || task.dateISO || '未提供'}${teacher}`));
-            if (task.analysisWarning) item.appendChild(element('div', 'analysis-task-warning', `⚠ ${task.analysisWarning}`));
+            if (task.analysisWarning && !centralWarnings) item.appendChild(element('div', 'analysis-task-warning', `⚠ ${task.analysisWarning}`));
             list.appendChild(item);
         });
         return list;
     }
 
-    function makeDayGroups(summary, previousOpen) {
+    function makeDayGroups(summary, previousOpen, centralWarnings = false) {
         const days = analysis.groupByDate(summary.rows, summary.start);
         const list = element('div', 'analysis-day-list');
         const weekday = ['日', '一', '二', '三', '四', '五', '六'];
@@ -111,7 +112,7 @@
             const unknown = day.unknownCount ? ` · ${day.unknownCount} 項未估時` : '';
             const right = element('span', 'analysis-day-total', `${day.rows.length} 項 · ${duration}${unknown}`);
             header.append(left, right);
-            section.append(header, makeTaskList(day.rows));
+            section.append(header, makeTaskList(day.rows, centralWarnings));
             list.appendChild(section);
         });
         return { list, count: days.length };
@@ -139,10 +140,12 @@
             container.appendChild(element('div', 'analysis-empty', '尚未成功載入 SMS 資料，暫時無法分析。'));
             return;
         }
-        if (options.syncMessage) container.appendChild(element('p', 'analysis-alert', options.syncMessage));
+        if (options.syncMessage && !options.centralWarnings) container.appendChild(element('p', 'analysis-alert', options.syncMessage));
         const summary = analysis.summarize(records, options.now || new Date());
         if (!summary.rows.length) {
-            container.appendChild(element('div', 'analysis-empty', '目前篩選範圍內沒有未完成功課。'));
+            container.appendChild(element('div', 'analysis-empty', options.dataIncomplete
+                ? options.centralWarnings ? '已載入資料中沒有未完成功課。' : '已載入資料中沒有未完成功課；來源可能不完整，請核對 SMS。'
+                : '目前篩選範圍內沒有未完成功課。'));
             return;
         }
 
@@ -151,7 +154,7 @@
         overview.appendChild(facts);
         container.appendChild(overview);
         const hero = element('div', 'analysis-hero');
-        const estimatedLabel = summary.unknownCount ? '已知時數估算完成' : '預計完成時間';
+        const estimatedLabel = options.dataIncomplete ? '已載入功課的估算完成' : summary.unknownCount ? '已知時數估算完成' : '預計完成時間';
         hero.appendChild(element('div', 'analysis-hero-label', estimatedLabel));
         // When only zero-minute work is known and other durations are missing,
         // showing "now" as a finish time would be misleading.
@@ -174,7 +177,7 @@
         minuteMetric.append(element('small', '', '已知總時間'), total);
         metrics.append(taskMetric, minuteMetric); facts.appendChild(metrics);
 
-        if (summary.unknownCount) {
+        if (summary.unknownCount && !options.centralWarnings) {
             facts.appendChild(element('p', 'analysis-alert', `有 ${summary.unknownCount} 項時間未能辨識，未計入總時數；完成時間並非完整估算。`));
         }
         if (summary.zeroCount) {
@@ -190,7 +193,7 @@
             const duration = analysis.formatDuration(top.minutes);
             container.appendChild(element('p', 'analysis-insight', `需時最多：${ties.join('、')} · ${ties.length > 1 ? '每科 ' : ''}${duration}`));
         }
-        const dayGroups = makeDayGroups(summary, previousOpen);
+        const dayGroups = makeDayGroups(summary, previousOpen, options.centralWarnings);
         const heading = element('div', 'analysis-list-heading', `按 SMS 日期分類 · ${dayGroups.count} 日`);
         container.append(heading, dayGroups.list);
     }

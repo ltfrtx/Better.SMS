@@ -5,7 +5,8 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.18.1';
+    const BRIDGE = globalThis.BetterSMSCompletionBridge;
+    const VERSION = '1.19.2';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -31,7 +32,11 @@
         fitAvailablePopupSpace();
         window.addEventListener('resize', fitAvailablePopupSpace);
     }, 120);
-    const SCHEMA_VERSION = 2;
+    const SCHEMA_VERSION = 2; // Existing HTML cache; retained for compatible updates.
+    const API_SCHEMA_VERSION = 3; // API cache that excludes both boundary days.
+    // A distinct cache marker keeps 1.19.0 from displaying first-day records
+    // without the explicit warning introduced in 1.19.1 after a downgrade.
+    const API_FIRST_DAY_SCHEMA_VERSION = 4;
     const MOTION_SPEEDS = Object.freeze(['slow', 'normal', 'fast']);
     const MOTION_SPEED_LABELS = Object.freeze({ slow: '慢', normal: '中', fast: '快' });
     const DEFAULT_STATE = {
@@ -45,29 +50,181 @@
     let homework = [];
     let reminders = [];
     let completed = {};
+    let completionDecisions = {};
+    let lastCompletionStamp = 0;
     let cacheUsable = false;
     let lastUpdated = '';
+    let lastUpdatedISO = '';
+    let cacheSchemaVersion = null;
+    let cacheSafetyMetadata = null;
     let sourceStartDate = '';
+    let sourceEndDate = '';
+    let apiFirstDayUnverified = false;
+    let cachedSafetyNotice = ''; // Notice associated with the last successfully saved cache.
+    let syncPreference = 'html';
+    let htmlReference = null;
+    let apiReference = null;
+    let vault = null;
+    let syncService = null;
     let isSynced = null;
     let lastSyncError = '';
     let diagnostics = null;
     let developerMode = false;
     let isFetching = false;
-    let uiMessage = '';
+    const failedCompletionSaves = new Map();
     let requestNumber = 0;
     let requestController = null;
     let requestFromDate = '';
     let stateSaveQueue = Promise.resolve();
     let completedSaveQueue = Promise.resolve();
+    let pendingCompletionChanges = 0;
+    let completionReloadSerial = 0;
+    let preferenceSaveQueue = Promise.resolve();
     let commitQueue = Promise.resolve();
     let analysisTimer = null;
-    const $ = id => document.getElementById(id);
+    const $ = id => globalThis.document ? globalThis.document.getElementById(id) : null;
     let calendarUI = null;
     let glassNavigation = null;
     let datePicker = null;
     let subjectPicker = null;
     let globalMotion = null;
     let headerResizeObserver = null;
+
+    // Warnings stay in memory and never leave this popup. Separate producers
+    // own separate groups, so a refresh, validation error, or calendar update
+    // cannot overwrite another producer's message.
+    const warningGroups = new Map();
+    const warningOrder = ['sync', 'validation-custom', 'validation-from', 'completion-save', 'state-save', 'preference', 'setup',
+        'token-action', 'token-status', 'developer', 'motion', 'tutorial', 'homework', 'reminders', 'analysis', 'calendar'];
+    let warningSignature = '';
+    let warningAnnouncement = '';
+    let syncPopover = null;
+
+    function warningRank(key) {
+        const index = warningOrder.indexOf(key);
+        return index < 0 ? warningOrder.length : index;
+    }
+    function setWarningGroup(key, label, values) {
+        const items = (Array.isArray(values) ? values : []).filter(item => item && typeof item.text === 'string' && item.text.trim());
+        if (items.length) warningGroups.set(key, { label, items });
+        else warningGroups.delete(key);
+        renderWarningCenter();
+    }
+    function warningGroupsSorted() {
+        return [...warningGroups.entries()].sort((a, b) => {
+            const errorA = a[1].items.some(item => item.severity === 'error');
+            const errorB = b[1].items.some(item => item.severity === 'error');
+            return Number(errorB) - Number(errorA) || warningRank(a[0]) - warningRank(b[0]) || a[0].localeCompare(b[0]);
+        });
+    }
+    function renderWarningCenter() {
+        const host = $('sync-message'), indicator = $('sync-warning-indicator'), trigger = $('sync-info-button');
+        if (!host || !indicator || !trigger) return;
+        const groups = warningGroupsSorted();
+        const total = groups.reduce((sum, [, group]) => sum + group.items.length, 0);
+        const hasError = groups.some(([, group]) => group.items.some(item => item.severity === 'error'));
+        indicator.hidden = total === 0;
+        $('sync-warning-count').textContent = total > 99 ? '99+' : String(total || '');
+        trigger.dataset.warningLevel = hasError ? 'error' : total ? 'warning' : 'none';
+        trigger.setAttribute('aria-label', `${$('sync-status').textContent}；${total ? `有 ${total} 項提示${hasError ? '，包括錯誤' : ''}` : '目前沒有警告'}，查看同步詳情及警告`);
+        const announcement = total ? `有 ${total} 項提示${hasError ? '，包括錯誤' : ''}；可在同步狀態查看。` : '目前沒有警告。';
+        if (announcement !== warningAnnouncement) {
+            warningAnnouncement = announcement;
+            $('sync-warning-live').textContent = announcement;
+        }
+        // Do not rebuild a focused, scrollable panel if only underlying DOM
+        // targets changed; click handlers resolve the current entry lazily.
+        const signature = JSON.stringify(groups.map(([key, group]) => [key, group.label, group.items.map(item =>
+            [item.text, item.context || '', item.severity || '', item.href || '', item.linkLabel || '', Boolean(item.action)])]));
+        host.hidden = total === 0;
+        if (signature === warningSignature) return;
+        warningSignature = signature;
+        const panel = $('sync-details'), scrollTop = panel.scrollTop;
+        const focused = host.contains(document.activeElement) ? document.activeElement : null;
+        const focusKey = focused && focused.dataset.warningKey;
+        host.replaceChildren();
+        if (total) {
+            const heading = document.createElement('div');
+            heading.className = 'sync-warning-heading'; heading.textContent = '需要留意'; host.append(heading);
+        }
+        for (const [key, group] of groups) {
+            const section = document.createElement('section');
+            section.className = 'sync-warning-group'; section.dataset.warningGroup = key;
+            const heading = document.createElement('h4'); heading.textContent = group.label; section.append(heading);
+            const list = document.createElement('ul');
+            const orderedItems = group.items.map((item, index) => ({ item, index })).sort((a, b) =>
+                Number(b.item.severity === 'error') - Number(a.item.severity === 'error') || a.index - b.index);
+            for (const { item, index } of orderedItems) {
+                const li = document.createElement('li');
+                if (item.severity === 'error') li.classList.add('is-error');
+                if (item.context) {
+                    const context = document.createElement('span');
+                    context.className = 'sync-warning-context'; context.textContent = item.context; li.append(context);
+                }
+                const text = document.createElement('span'); text.textContent = item.text; li.append(text);
+                if (typeof item.action === 'function') {
+                    const action = document.createElement('button');
+                    action.type = 'button'; action.className = 'sync-warning-action';
+                    action.textContent = item.actionLabel || '前往項目';
+                    action.dataset.warningKey = `${key}:${index}:action`;
+                    if (item.context) action.setAttribute('aria-label', `${action.textContent}：${item.context}`);
+                    action.addEventListener('click', () => {
+                        const current = warningGroups.get(key);
+                        const entry = current && current.items[index];
+                        if (syncPopover) syncPopover.close();
+                        if (entry && typeof entry.action === 'function') entry.action();
+                    });
+                    li.append(action);
+                }
+                if (item.href) {
+                    // Calendar links are generated by the existing SMS client;
+                    // never turn record content or an arbitrary URL into a link.
+                    try {
+                        const url = new URL(item.href);
+                        if (url.origin === 'https://sms.twghlkss.edu.hk' && !url.username && !url.password) {
+                            const link = document.createElement('a'); link.className = 'sync-warning-action';
+                            link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+                            link.textContent = item.linkLabel || '開啟 SMS ↗';
+                            link.dataset.warningKey = `${key}:${index}:link`;
+                            li.append(link);
+                        }
+                    } catch (_error) { /* Invalid links never become clickable. */ }
+                }
+                list.append(li);
+            }
+            section.append(list); host.append(section);
+        }
+        panel.scrollTop = scrollTop;
+        if (focusKey) {
+            const replacement = [...host.querySelectorAll('[data-warning-key]')].find(node => node.dataset.warningKey === focusKey);
+            if (replacement) replacement.focus({ preventScroll:true });
+            else if (!panel.hidden) trigger.focus({ preventScroll:true });
+        }
+    }
+    function openWarningPanel(focusTrigger = false) {
+        if (syncPopover && typeof syncPopover.open === 'function') syncPopover.open();
+        else if (focusTrigger || $('sync-info-anchor').classList.contains('is-fallback')) $('sync-info-button').focus({ preventScroll:true });
+        if (focusTrigger) $('sync-info-button').focus({ preventScroll:true });
+    }
+    function announceActionWarning(label, text) {
+        $('sync-warning-live').textContent = `${label}：${text} 請查看同步狀態的警告詳情。`;
+        openWarningPanel(false);
+    }
+    function warningContext(item) {
+        const clean = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+        const content = clean(item.content || item.title);
+        const short = content.length > 100 ? `${content.slice(0, 100)}…` : content;
+        return [clean(item.date || item.dateISO), clean(item.subject), short].filter(Boolean).join(' · ') || '未標示項目';
+    }
+    // The tutorial loads after this script and reports its own storage error
+    // here; no account, record, or token is sent anywhere.
+    globalThis.BetterSMSWarnings = {
+        report(key, label, text, severity = 'warning') {
+            setWarningGroup(key, label, [{ text, severity }]);
+        },
+        clear(key) { setWarningGroup(key, '', []); },
+        open() { openWarningPanel(true); }
+    };
 
     function trackHeaderSize() {
         const header = document.querySelector('.header');
@@ -124,17 +281,149 @@
     }
     function saveState() {
         const copy = { ...state };
-        stateSaveQueue = stateSaveQueue.catch(() => {}).then(() => storageSet({ savedState: copy })).catch(error => {
-            uiMessage = `設定未能儲存：${error.message}`;
-            renderStatus();
+        stateSaveQueue = stateSaveQueue.catch(() => {}).then(() => storageSet({ savedState: copy })).then(() => {
+            setWarningGroup('state-save', '設定', []);
+        }).catch(error => {
+            const text = `設定未能儲存：${error.message}`;
+            setWarningGroup('state-save', '設定', [{ text, severity:'error' }]);
+            announceActionWarning('設定', text);
         });
     }
-    function saveCompleted() {
-        const copy = { ...completed };
-        completedSaveQueue = completedSaveQueue.catch(() => {}).then(() => storageSet({ completedHomeworkMap: copy })).catch(error => {
-            uiMessage = `完成狀態未能儲存：${error.message}`;
-            renderStatus();
+    function completionStamp() {
+        lastCompletionStamp = Math.max(Date.now(), lastCompletionStamp + 1);
+        return lastCompletionStamp;
+    }
+    function isCompleted(item, kind) {
+        return BRIDGE.isCompleted(item, kind, completed, completionDecisions);
+    }
+    function withCompletionLock(operation) {
+        const locks = globalThis.navigator && globalThis.navigator.locks;
+        return locks && typeof locks.request === 'function'
+            ? locks.request('bettersms-completion-119', { mode: 'exclusive' }, operation) : operation();
+    }
+    async function reloadCompletion() {
+        const serial = ++completionReloadSerial;
+        try {
+            const values = await storageGet(['completedHomeworkMap', 'betterSmsCompletionDecisions119']);
+            if (serial !== completionReloadSerial || pendingCompletionChanges) return;
+            const next = values.completedHomeworkMap && typeof values.completedHomeworkMap === 'object' ? values.completedHomeworkMap : {};
+            const decisions = values.betterSmsCompletionDecisions119 && typeof values.betterSmsCompletionDecisions119 === 'object'
+                ? values.betterSmsCompletionDecisions119 : {};
+            if (JSON.stringify(next) === JSON.stringify(completed) && JSON.stringify(decisions) === JSON.stringify(completionDecisions)) return;
+            completed = next; completionDecisions = decisions;
+            for (const entry of Object.values(decisions)) {
+                if (entry && Number.isSafeInteger(entry.at) && entry.at >= 0 && entry.at < Number.MAX_SAFE_INTEGER - 1) {
+                    lastCompletionStamp = Math.max(lastCompletionStamp, entry.at);
+                }
+            }
+            renderRecords();
+        } catch (_error) { /* The next explicit save will report storage failures. */ }
+    }
+    function saveCompleted(item, kind, checked, stamp) {
+        const keys = BRIDGE.aliases(item, kind).slice();
+        const saveKey = `${kind}:${keys.slice().sort().join('\u0000')}`;
+        pendingCompletionChanges++;
+        completedSaveQueue = completedSaveQueue.catch(() => {}).then(() => withCompletionLock(async () => {
+            const saved = await storageGet(['completedHomeworkMap', 'betterSmsCompletionDecisions119']);
+            const next = saved.completedHomeworkMap && typeof saved.completedHomeworkMap === 'object' ? { ...saved.completedHomeworkMap } : {};
+            const decisions = saved.betterSmsCompletionDecisions119 && typeof saved.betterSmsCompletionDecisions119 === 'object'
+                ? { ...saved.betterSmsCompletionDecisions119 } : {};
+            let actualStamp = stamp;
+            for (const key of keys) {
+                const previous = decisions[key];
+                if (previous && Number.isSafeInteger(previous.at) && previous.at >= 0 && previous.at < Number.MAX_SAFE_INTEGER - 1) {
+                    actualStamp = Math.max(actualStamp, previous.at + 1);
+                }
+            }
+            for (const key of keys) {
+                if (checked) next[key] = true; else delete next[key];
+                decisions[key] = { value: checked, at: actualStamp };
+            }
+            await storageSet({ completedHomeworkMap: next, betterSmsCompletionDecisions119: decisions });
+        })).then(() => {
+            failedCompletionSaves.delete(saveKey);
+            setWarningGroup('completion-save', '完成勾選', [...failedCompletionSaves.values()]);
+        }).catch(error => {
+            const text = `完成狀態未能儲存：${error.message}；請重新核對勾選。`;
+            failedCompletionSaves.set(saveKey, { context:warningContext(item), text, severity:'error' });
+            setWarningGroup('completion-save', '完成勾選', [...failedCompletionSaves.values()]);
+            announceActionWarning('完成勾選', text);
+        }).finally(() => {
+            pendingCompletionChanges--;
+            if (!pendingCompletionChanges) void reloadCompletion();
         });
+    }
+
+    // An explicit, single-use, allowlisted private transfer. No token vault,
+    // cookie, diagnostic object or teacher mapping is read or exported.
+    async function exportForIpad() {
+        const fail = message => {
+            $('ipad-export-status').textContent = '';
+            setWarningGroup('ipad-export', '設定・iPad 匯出', [{ text:message, severity:'error',
+                actionLabel:'前往設定', action:() => focusWarningSetting('export-ipad') }]);
+            announceActionWarning('設定・iPad 匯出', message);
+        };
+        try {
+            if (isFetching) throw new Error('正在同步，請等同步結束後再匯出。');
+            await completedSaveQueue;
+            await stateSaveQueue;
+            if (isFetching || pendingCompletionChanges || failedCompletionSaves.size) {
+                throw new Error('同步或勾選狀態未能確認，請先核對後再匯出。');
+            }
+            if (!cacheUsable || !DATE.fromDateKey(sourceStartDate) ||
+                ![SCHEMA_VERSION, API_SCHEMA_VERSION, API_FIRST_DAY_SCHEMA_VERSION].includes(cacheSchemaVersion)) {
+                throw new Error('尚未有可匯出的已載入功課與提醒；請先成功同步。');
+            }
+            const saved = await storageGet(['completedHomeworkMap', 'betterSmsCompletionDecisions119']);
+            if (isFetching || pendingCompletionChanges || failedCompletionSaves.size) {
+                throw new Error('同步或勾選狀態有變，請稍後再匯出。');
+            }
+            const completedSnapshot = saved.completedHomeworkMap || {};
+            const decisionsSnapshot = saved.betterSmsCompletionDecisions119 || {};
+            const isApi = cacheSchemaVersion !== SCHEMA_VERSION;
+            if (isApi && (!DATE.fromDateKey(sourceEndDate) || sourceEndDate < sourceStartDate)) {
+                throw new Error('API 日期範圍未能確認，請先重新同步。');
+            }
+            function value(raw, limit, required = false) {
+                if (typeof raw !== 'string' || raw.length > limit || (required && !raw.trim())) {
+                    throw new Error('有項目格式未能確認，沒有匯出。請重新同步後再試。');
+                }
+                return raw;
+            }
+            function row(item, kind) {
+                if (!item || typeof item !== 'object') throw new Error('有項目格式未能確認，沒有匯出。');
+                const date = value(item.date, 100, true), subject = value(item.subject, 300, true);
+                const dateISO = typeof item.dateISO === 'string' && DATE.fromDateKey(item.dateISO) ? item.dateISO : '';
+                const result = { date, dateISO, subject, content:value(item.content, 20000),
+                    teacher:value(item.teacher || '', 300), time:value(item.time || '', 300),
+                    done:BRIDGE.isCompleted(item, kind, completedSnapshot, decisionsSnapshot) };
+                if (isApi) {
+                    if (item.apiSource !== true || !Number.isSafeInteger(item.apiId) || !dateISO) {
+                        throw new Error('API 項目身分未能確認，沒有匯出。');
+                    }
+                    Object.assign(result, { apiSource:true, apiId:item.apiId, apiClassName:value(item.apiClassName, 300, true) });
+                } else if (item.apiSource === true) throw new Error('項目來源不一致，沒有匯出。');
+                return result;
+            }
+            if (homework.length > 4000 || reminders.length > 4000) throw new Error('項目過多，沒有匯出。');
+            const profile = { mathGroup:state.mathGroup, x1:state.x1, x2:state.x2, x3:state.x3,
+                dateFilter:state.dateFilter, customDate:state.customDate, theme:state.theme };
+            const data = { format:'BetterSMS-iPad-transfer', version:1, createdAt:new Date().toISOString(),
+                source:{ kind:isApi ? 'api' : 'sms', from:sourceStartDate, to:isApi ? sourceEndDate : '',
+                    firstDay:isApi && apiFirstDayUnverified, stale:!isSynced || Boolean(lastSyncError),
+                    notice:typeof cachedSafetyNotice === 'string' ? cachedSafetyNotice.slice(0, 1000) : '' },
+                homework:homework.map(item => row(item, 'homework')),
+                reminders:reminders.map(item => row(item, 'reminders')), profile };
+            const json = JSON.stringify(data, null, 2);
+            if (json.length > 8000000) throw new Error('檔案過大，沒有匯出。');
+            const url = URL.createObjectURL(new Blob([json], { type:'application/json' }));
+            const a = document.createElement('a');
+            a.href = url; a.download = `BetterSMS-iPad-${todayKey()}.json`;
+            document.body.append(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            setWarningGroup('ipad-export', '設定・iPad 匯出', []);
+            $('ipad-export-status').textContent = '已準備下載私人檔案；請只用私人方式傳送。';
+        } catch (error) { fail(String(error && error.message || '未能匯出私人檔案。')); }
     }
 
     function todayKey() { return DATE.toDateKey(new Date()); }
@@ -159,9 +448,11 @@
         $('fetch-from-date').value = state.fromDate || todayKey();
         if (datePicker) datePicker.refresh($('fetch-from-date'));
         const required = requestedFromDate();
-        // A request already in flight might otherwise replace an older cache
-        // with a later range that cannot satisfy the newly selected date.
+        const range = DATE.getFilterRange(state.dateFilter, new Date(), state.customDate);
+        const through = range && range.end ? DATE.toDateKey(range.end) : '';
+        // Fetch again when either end of the selected range is not covered.
         if (!cacheUsable || !sourceStartDate || required < sourceStartDate ||
+            (sourceEndDate && through && through > sourceEndDate) ||
             (isFetching && requestFromDate && required < requestFromDate)) {
             void syncRecords();
         }
@@ -172,9 +463,14 @@
             .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function uniqueId(item, kind) {
-        const oldId = `${item.date || ''}_${item.subject || ''}_${item.content || ''}_${item.teacher || ''}`;
-        // Preserve completion ticks from old versions for homework only.
-        return kind === 'homework' ? oldId : `reminder:${oldId}`;
+        return BRIDGE.aliases(item, kind)[0] || BRIDGE.legacyKey(item, kind);
+    }
+    function selectedCoverageMissing() {
+        if (!cacheUsable) return false;
+        const range = DATE.getFilterRange(state.dateFilter, new Date(), state.customDate);
+        if (!range) return true;
+        return Boolean((sourceStartDate && range.start && DATE.toDateKey(range.start) < sourceStartDate) ||
+            (sourceEndDate && range.end && DATE.toDateKey(range.end) > sourceEndDate));
     }
 
     function visibleRecords(records) {
@@ -186,41 +482,57 @@
         }, []);
     }
 
+    function showWarningRecord(kind, originalIndex) {
+        const tab = kind === 'homework' || state.viewMode === 'stacked' ? 'homework' : 'reminders';
+        if (state.activeTab !== tab) chooseTab(tab);
+        const list = $(kind === 'homework' ? 'hw-list' : 'reminder-list');
+        const target = list.querySelector(`[data-warning-record-index="${originalIndex}"] .hw-checkbox`);
+        if (!target) return;
+        if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block:'center', inline:'nearest' });
+        target.focus({ preventScroll:true });
+    }
+
     function renderList(id, records, kind) {
         const container = $(id);
+        const group = kind === 'homework' ? 'homework' : 'reminders';
+        const groupLabel = kind === 'homework' ? '功課' : '提醒';
+        const itemWarnings = [];
         container.replaceChildren();
         if (!records.length) {
             const empty = document.createElement('div');
             empty.className = 'empty';
-            if (kind === 'reminders' && cacheUsable) {
-                const range = DATE.getFilterRange(state.dateFilter, new Date(), state.customDate);
-                const missing = sourceStartDate && range && range.start && DATE.toDateKey(range.start) < sourceStartDate;
-                if (missing) empty.textContent = '所選日期尚未完整載入，請稍候或重新整理。';
-                else if (isFetching) empty.textContent = '正在同步，上次資料中沒有符合條件的提醒。';
-                else if (lastSyncError) empty.textContent = '同步未成功，上次資料中沒有符合條件的提醒。';
+            const label = kind === 'homework' ? '功課' : '提醒';
+            if (!cacheUsable) empty.textContent = '尚未成功載入資料。';
+            else if (selectedCoverageMissing()) empty.textContent = '所選日期尚未載入。';
+            else if (sourceEndDate) {
+                // A range in the response is not proof the API returned every
+                // record. Never present an unverified API empty as a green zero.
+                empty.textContent = `API 已回傳資料中沒有找到符合條件的${label}。`;
+            } else if (kind === 'reminders') {
+                if (isFetching) empty.textContent = '正在同步，上次資料中沒有符合條件的提醒。';
+                else if (lastSyncError) empty.textContent = '上次載入的資料中沒有符合條件的提醒。';
                 else if (isSynced) {
                     empty.classList.add('reminder-empty-success');
-                    // Decorative local SVG: only show a success mark after a
-                    // successful sync, never for unknown or stale results.
+                    // Original HTML success mark; never use for an API empty.
                     empty.innerHTML = '<svg class="empty-reminder-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="currentColor" opacity=".12"></circle><circle cx="32" cy="32" r="21" stroke="currentColor" stroke-width="2.5"></circle><path d="m22 32 7 7 14-15" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>目前沒有符合條件的提醒。</span>';
                 } else empty.textContent = '目前快取中沒有符合條件的提醒。';
-            } else {
-                empty.textContent = cacheUsable
-                    ? `沒有符合條件的${kind === 'homework' ? '功課' : '提醒'}。`
-                    : '尚未成功載入資料，請登入 SMS 並重新整理。';
-            }
+            } else empty.textContent = `沒有符合條件的${label}。`;
             container.appendChild(empty);
+            setWarningGroup(group, groupLabel, []);
             return;
         }
         const rows = records.map(({ item, warning }, originalIndex) => ({ item, warning, originalIndex,
             id: uniqueId(item, kind) }));
-        if (kind === 'homework') rows.sort((a, b) => Number(Boolean(completed[a.id])) - Number(Boolean(completed[b.id])) ||
+        if (kind === 'homework') rows.sort((a, b) => Number(isCompleted(a.item, kind)) - Number(isCompleted(b.item, kind)) ||
             a.originalIndex - b.originalIndex);
         const rendered = [];
         rows.forEach(({ item, warning, originalIndex, id }) => {
-            const done = Boolean(completed[id]);
+            const done = isCompleted(item, kind);
             const card = document.createElement('div');
             card.className = `hw-card${done ? ' completed' : ''}`;
+            card.dataset.warningRecordIndex = String(originalIndex);
+            if (warning) itemWarnings.push({ context:warningContext(item), text:warning,
+                action:() => showWarningRecord(kind, originalIndex) });
             card.innerHTML = `
                 <div class="hw-header">
                     <label class="hw-check-title">
@@ -231,11 +543,10 @@
                     <span class="date-badge"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.3"></rect><path d="M6.5 2.8v3.3M13.5 2.8v3.3M3 8.3h14"></path></svg><span>${escapeHtml(item.date)}</span></span>
                 </div>
                 <div class="content">${escapeHtml(item.content)}</div>
-                ${warning ? `<div class="verify-note">⚠ ${escapeHtml(warning)}</div>` : ''}
                 <div class="footer"><span class="card-meta"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg><span>${escapeHtml(item.time || '未指定時間')}</span></span><span class="card-meta card-teacher"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="6.5" r="3"></circle><path d="M4.3 16.5c.4-3.1 2.4-4.8 5.7-4.8s5.3 1.7 5.7 4.8"></path></svg><span>老師：${escapeHtml(item.teacher || '無')}</span></span></div>`;
             const checkbox = card.querySelector('.hw-checkbox');
             checkbox.setAttribute('aria-label', `標記${kind === 'homework' ? '功課' : '提醒'}完成：${item.subject || ''} ${item.date || ''}`);
-            rendered.push({ id, originalIndex, card, checkbox });
+            rendered.push({ id, item, originalIndex, card, checkbox });
             checkbox.addEventListener('change', () => {
                 const motion = globalThis.BetterSMSMotion;
                 let positions = null;
@@ -249,18 +560,19 @@
                     }
                     for (const row of rendered) motion.cancel(row.card, 'better-sms-ui-homework-reorder');
                 }
-                if (checkbox.checked) completed[id] = true; else delete completed[id];
-                // The legacy ID can be shared by identical records; keep every
-                // visible copy in sync with its one stored completion value.
-                for (const row of rendered) if (row.id === id) {
-                    row.checkbox.checked = checkbox.checked;
-                    row.card.classList.toggle('completed', checkbox.checked);
-                    row.card.querySelector('.completion-badge').hidden = !checkbox.checked;
+                const stamp = completionStamp();
+                BRIDGE.setCompleted(item, kind, checkbox.checked, completed, completionDecisions, stamp);
+                // Legacy aliases and API aliases share the same explicit choice.
+                for (const row of rendered) {
+                    const checked = isCompleted(row.item, kind);
+                    row.checkbox.checked = checked;
+                    row.card.classList.toggle('completed', checked);
+                    row.card.querySelector('.completion-badge').hidden = !checked;
                 }
                 if (kind === 'homework') {
                     const focused = container.contains(document.activeElement) ? document.activeElement : null;
                     const scrollTop = document.body.scrollTop;
-                    const sorted = rendered.slice().sort((a, b) => Number(Boolean(completed[a.id])) - Number(Boolean(completed[b.id])) ||
+                    const sorted = rendered.slice().sort((a, b) => Number(isCompleted(a.item, kind)) - Number(isCompleted(b.item, kind)) ||
                         a.originalIndex - b.originalIndex);
                     // Reuse the live cards rather than rebuilding the list; keep
                     // keyboard focus and the reader's scroll position stable.
@@ -293,21 +605,23 @@
                     }
                     $('homework-sort-status').textContent = checkbox.checked ? '已完成功課已移至列表後方。' : '功課已移回未完成區。';
                 }
-                saveCompleted();
-                renderAnalysis();
+                saveCompleted(item, kind, checkbox.checked, stamp);
+                updateAnalysisWarnings(); renderAnalysis();
             });
             container.appendChild(card);
         });
+        setWarningGroup(group, groupLabel, itemWarnings);
     }
 
     function renderHeader(hw = visibleRecords(homework), rem = visibleRecords(reminders)) {
-        const pendingCount = hw.filter(({ item }) => !completed[uniqueId(item, 'homework')]).length;
+        const pendingCount = hw.filter(({ item }) => !isCompleted(item, 'homework')).length;
         let page, count, detail;
         if (state.activeTab === 'calendar') {
             const info = calendarUI ? calendarUI.headerSummary() : { kind:'detention', count:null };
             page = `月曆・${info.kind === 'quiz' ? '小測' : '留堂'}`;
             count = info.count;
-            detail = count === null ? '月曆尚未載入或資料不完整，無法確認數量' : `目前月份可辨識紀錄 ${count} 項`;
+            detail = count === null ? '月曆尚未載入或資料不完整，無法確認數量' :
+                info.sourceKind === 'api' ? `API 已回傳 ${count} 項符合科目的紀錄，完整性尚未核實` : `目前月份可辨識紀錄 ${count} 項`;
         } else if (state.activeTab === 'analysis') {
             page = '時間分析'; count = pendingCount; detail = `目前篩選內未完成功課 ${count} 項`;
         } else if (state.activeTab === 'reminders') {
@@ -337,6 +651,7 @@
         $('reminders-section-count').textContent = `${rem.length} 項`;
         renderHeader(hw, rem);
         renderLayout();
+        updateAnalysisWarnings(hw);
         renderAnalysis();
     }
 
@@ -351,23 +666,54 @@
         ] });
     }
 
+    function showWarningAnalysisItem(index) {
+        if (state.activeTab !== 'analysis') chooseTab('analysis');
+        const target = $('analysis-content').querySelector(`[data-analysis-warning-index="${index}"]`);
+        if (!target) return;
+        const day = target.closest('details.analysis-day');
+        if (day) { day.open = true; day.dataset.uiOpen = 'true'; }
+        if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block:'center', inline:'nearest' });
+        target.focus({ preventScroll:true });
+    }
+    function analysisPending(hw = visibleRecords(homework)) {
+        return hw.filter(({ item }) => !isCompleted(item, 'homework'))
+            .map(({ item, warning }, index) => ({ ...item, analysisWarning:warning, __warningIndex:index }));
+    }
+    function updateAnalysisWarnings(hw) {
+        if (!cacheUsable || !globalThis.BetterSMSAnalysis) {
+            setWarningGroup('analysis', '時間分析', []); return;
+        }
+        const summary = globalThis.BetterSMSAnalysis.summarize(analysisPending(hw), new Date());
+        const warnings = [];
+        if (summary.unknownCount) {
+            warnings.push({ text:`有 ${summary.unknownCount} 項時間未能辨識，未計入總時數；完成時間並非完整估算。` });
+            summary.rows.filter(row => row.minutes === null).forEach(({ task }) => warnings.push({
+                context:warningContext(task), text:'預計時間未能辨識，未計入估算。',
+                action:() => showWarningAnalysisItem(task.__warningIndex)
+            }));
+        }
+        setWarningGroup('analysis', '時間分析', warnings);
+    }
+
     function renderAnalysis() {
         if (state.activeTab !== 'analysis' || !globalThis.BetterSMSAnalysisUI) return;
         // Exactly the same date and subject selection as the homework list;
         // reminders and completed homework never enter this calculation.
-        const pending = visibleRecords(homework)
-            .filter(({ item }) => !completed[uniqueId(item, 'homework')])
-            .map(({ item, warning }) => ({ ...item, analysisWarning: warning }));
-        const range = DATE.getFilterRange(state.dateFilter, new Date(), state.customDate);
-        const earlierMissing = cacheUsable && sourceStartDate && range && range.start && DATE.toDateKey(range.start) < sourceStartDate;
-        const syncMessage = earlierMissing
-            ? (isFetching ? '正在載入較早日期；現有快取未涵蓋所選日期。' : '現有快取未涵蓋所選日期，請重新整理。')
+        const pending = analysisPending();
+        const missing = selectedCoverageMissing();
+        const syncMessage = missing
+            ? (isFetching ? '正在載入所選日期；現有快取未涵蓋完整範圍。' : '現有快取未涵蓋所選日期，請重新整理。')
             : isFetching ? '正在同步，暫時使用上次成功資料。' :
-                lastSyncError ? '同步未成功，以下使用上次成功資料。' : '';
+                lastSyncError ? '同步未成功，以下使用上次成功資料。' :
+                    sourceEndDate ? `API 只列出已回傳的 ${sourceStartDate} 至 ${sourceEndDate} 資料，完整性尚未核實。` : '';
+        const firstDayWarning = cacheUsable && sourceEndDate && apiFirstDayUnverified
+            ? ' API 首日資料可能不完整，請與 SMS 網頁核對。' : '';
         globalThis.BetterSMSAnalysisUI.render($('analysis-content'), pending, {
             dataAvailable: cacheUsable,
+            dataIncomplete: Boolean(sourceEndDate || missing),
             filterLabel: $('date-filter-summary').textContent,
-            syncMessage,
+            syncMessage: syncMessage + firstDayWarning,
+            centralWarnings: true,
             now: new Date()
         });
     }
@@ -447,6 +793,10 @@
         $('motion-speed-value').textContent = MOTION_SPEED_LABELS[state.motionSpeed];
         $('motion-speed-control').classList.toggle('is-disabled', slider.disabled);
         const reduced = globalThis.BetterSMSMotion && globalThis.BetterSMSMotion.reducedMotion();
+        if (state.lowPerformance || state.motionStyle === 'off' || reduced) {
+            // An intentional pause is not a browser playback failure.
+            setWarningGroup('motion', '設定・動態預覽', []);
+        }
         $('motion-status').textContent = state.lowPerformance ? '低性能模式已開啟：動態暫停，玻璃外觀及原有設定保留。' :
             state.motionStyle === 'off' ? '已關閉分頁、選單及新增介面動態。' :
             reduced ? '系統已設定減少動態效果。' : state.motionStyle === 'glass' ?
@@ -460,10 +810,12 @@
             direction: 1, id: 'better-sms-motion-preview'
         });
         const labels = { glass: '液態玻璃', slide: '左右滑動', fade: '柔和淡入' };
+        const unsupported = !state.lowPerformance && !result.played && !['off', 'reduced'].includes(result.reason);
         $('motion-status').textContent = state.lowPerformance ? '低性能模式已開啟：動態暫停，玻璃外觀及原有設定保留。' :
             result.played ? `預覽：${labels[state.motionStyle]}。` :
             result.reason === 'off' ? '已關閉分頁、選單及新增介面動態。' :
-            result.reason === 'reduced' ? '系統已設定減少動態效果。' : '這個瀏覽器未能播放預覽。';
+            result.reason === 'reduced' ? '系統已設定減少動態效果。' : '預覽未播放。';
+        setWarningGroup('motion', '設定・動態預覽', unsupported ? [{ text:'這個瀏覽器未能播放預覽。' }] : []);
     }
 
     function renderControls() {
@@ -501,26 +853,48 @@
 
     function renderStatus() {
         const badge = $('sync-status');
+        // Error diagnostics describe the most recent attempt, not necessarily
+        // the cache on screen. Infer the latter from the stored API range.
+        const cachedSource = sourceEndDate ? 'API' : 'SMS 網頁';
+        const source = diagnostics && diagnostics.status === 'synced' ?
+            (diagnostics.source === 'api' ? 'API' : 'SMS 網頁') : cachedSource;
         $('last-updated').textContent = `最後更新：${lastUpdated || '尚未同步'}`;
-        $('source-date').textContent = cacheUsable && sourceStartDate ? `載入範圍：${sourceStartDate} 起` : '尚未載入資料';
+        $('source-date').textContent = cacheUsable && sourceStartDate
+            ? sourceEndDate ? `API 顯示日期：${sourceStartDate} 至 ${sourceEndDate}（完整性未核實）`
+                : `載入範圍：${sourceStartDate} 起` : '尚未載入資料';
         $('refresh').disabled = isFetching;
         if (isFetching) {
             badge.className = 'sync-badge syncing'; badge.textContent = '同步中…';
         } else if (lastSyncError) {
             badge.className = 'sync-badge error'; badge.textContent = '同步異常';
         } else if (isSynced && cacheUsable) {
-            badge.className = 'sync-badge synced'; badge.textContent = '已同步';
+            badge.className = 'sync-badge synced'; badge.textContent = `已同步・${source}${diagnostics && diagnostics.fallback ? '備援' : ''}`;
         } else {
-            badge.className = 'sync-badge pending'; badge.textContent = '等待 SMS 頁面';
+            badge.className = 'sync-badge pending'; badge.textContent = '等待同步';
         }
         $('sync-info-button').dataset.status = isFetching ? 'syncing' : lastSyncError ? 'error' : isSynced && cacheUsable ? 'synced' : 'pending';
-        const syncFailure = !isFetching && lastSyncError ? `${lastSyncError}${cacheUsable ? ' 下方顯示上次成功資料。' : ''}` : '';
-        // A validation/storage message must not hide an unrelated sync error.
-        const message = [uiMessage, syncFailure].filter(Boolean).join(' ');
-        $('sync-message').textContent = message;
-        $('sync-message').hidden = !message;
-        $('sync-detail-status').textContent = message || (isFetching ? '正在從 SMS 同步資料。' :
-            isSynced && cacheUsable ? '已同步；顯示目前載入範圍的資料。' : '尚未成功同步，請開啟 SMS 登入後刷新。');
+        // A retry does not make the previous error or fallback disappear
+        // until the replacement succeeds; the old data is still on screen.
+        const syncFailure = lastSyncError ? `${isFetching ? '上次同步未成功：' : ''}${lastSyncError}${cacheUsable ? ' 目前顯示上次成功資料。' : ''}` : '';
+        const fallback = !lastSyncError && diagnostics && diagnostics.status === 'synced' && diagnostics.fallback
+            ? `${diagnostics.fallbackReason || '優先來源未能使用。'} 已改用 ${source}。` : '';
+        const coverage = cacheUsable && selectedCoverageMissing() ? '目前資料未涵蓋完整所選日期。' : '';
+        // The first-day and general API caveats stay with the cache, including
+        // while updating, after both sources fail, and when reopening.
+        const apiCaveat = cacheUsable && sourceEndDate ? (apiFirstDayUnverified
+            ? 'API 首日資料可能不完整，未列出不代表沒有；請與 SMS 網頁核對。其他日期的 API 完整性尚未核實。'
+            : 'API 資料完整性尚未核實，未列出不代表沒有；請與 SMS 網頁核對。') : '';
+        const bridgeNotice = cacheUsable ? (cachedSafetyNotice ||
+            (sourceEndDate ? 'API 及網頁帳號是否屬同一班別未能自動確認，請自行核對。' : '')) : '';
+        const warnings = [
+            syncFailure && { text:syncFailure, severity:'error' },
+            fallback && { text:fallback }, coverage && { text:coverage },
+            apiCaveat && { text:apiCaveat }, bridgeNotice && { text:bridgeNotice }
+        ].filter(Boolean);
+        $('sync-detail-status').textContent = isFetching ? `正在同步資料。${cacheUsable ? `目前顯示上次成功的 ${cachedSource} 資料。` : ''}` :
+            lastSyncError ? `同步未成功。${cacheUsable ? `目前顯示上次成功的 ${cachedSource} 資料。` : ''}` :
+                isSynced && cacheUsable ? `已使用 ${source} 同步。` : '尚未成功同步。';
+        setWarningGroup('sync', '同步及資料來源', warnings);
     }
 
     function renderDeveloper() {
@@ -530,18 +904,70 @@
         $('dev-diagnostics').textContent = diagnostics ? JSON.stringify(diagnostics, null, 2) : '尚未收到同步診斷資料。';
     }
 
+    // A compact, non-security fingerprint prevents a warning saved by this
+    // version from attaching to a different cache after an older version runs.
+    // It is kept in local extension storage beside the already-cached records.
+    function cacheFingerprint(hw, rem, from, to) {
+        // Chrome storage may reorder object properties on serialization. Sort
+        // recursively so the same logical cache has the same fingerprint
+        // before saving, after storage.onChanged and after reopening.
+        const text = JSON.stringify([hw, rem, from, to], (_key, value) => {
+            if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+            const sorted = Object.create(null);
+            for (const key of Object.keys(value).sort()) sorted[key] = value[key];
+            return sorted;
+        });
+        let first = 0x811c9dc5, second = 0x9e3779b9;
+        for (let i = 0; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            first = Math.imul(first ^ code, 0x01000193);
+            second = Math.imul(second ^ code, 0x85ebca6b);
+        }
+        return `${text.length}:${first >>> 0}:${second >>> 0}`;
+    }
+
     function applyStored(values, initial = false) {
         if (values.savedState) state = normalizeState(values.savedState);
         if (values.completedHomeworkMap && typeof values.completedHomeworkMap === 'object') completed = values.completedHomeworkMap;
-        if (Object.prototype.hasOwnProperty.call(values, 'recordsSchemaVersion')) cacheUsable = values.recordsSchemaVersion === SCHEMA_VERSION;
+        if (values.betterSmsCompletionDecisions119 && typeof values.betterSmsCompletionDecisions119 === 'object') {
+            completionDecisions = values.betterSmsCompletionDecisions119;
+            // Preserve ordering even if the system clock moved backwards since
+            // the previous popup session. Corrupt values cannot force infinity.
+            for (const entry of Object.values(completionDecisions)) {
+                if (entry && Number.isSafeInteger(entry.at) && entry.at >= 0 && entry.at < Number.MAX_SAFE_INTEGER - 1) {
+                    lastCompletionStamp = Math.max(lastCompletionStamp, entry.at);
+                }
+            }
+        }
+        if (Object.prototype.hasOwnProperty.call(values, 'betterSmsHtmlReference119')) htmlReference = values.betterSmsHtmlReference119 || null;
+        if (Object.prototype.hasOwnProperty.call(values, 'betterSmsApiReference119')) apiReference = values.betterSmsApiReference119 || null;
+        if (Object.prototype.hasOwnProperty.call(values, 'recordsSchemaVersion')) {
+            cacheSchemaVersion = values.recordsSchemaVersion;
+            apiFirstDayUnverified = cacheSchemaVersion === API_FIRST_DAY_SCHEMA_VERSION;
+            cacheUsable = cacheSchemaVersion === SCHEMA_VERSION || cacheSchemaVersion === API_SCHEMA_VERSION || apiFirstDayUnverified;
+        }
         if (cacheUsable) {
             if (Array.isArray(values.homeworkList)) homework = values.homeworkList;
             if (Array.isArray(values.reminderList)) reminders = values.reminderList;
             if (Object.prototype.hasOwnProperty.call(values, 'sourceStartDate')) sourceStartDate = values.sourceStartDate || '';
+            if (Object.prototype.hasOwnProperty.call(values, 'sourceEndDate119')) sourceEndDate = values.sourceEndDate119 || '';
             if (Object.prototype.hasOwnProperty.call(values, 'lastUpdated')) lastUpdated = values.lastUpdated || '';
+            if (Object.prototype.hasOwnProperty.call(values, 'lastUpdatedISO')) lastUpdatedISO = values.lastUpdatedISO || '';
             if (Object.prototype.hasOwnProperty.call(values, 'isSynced')) isSynced = values.isSynced;
             if (Object.prototype.hasOwnProperty.call(values, 'lastSyncError')) lastSyncError = values.lastSyncError || '';
             if (Object.prototype.hasOwnProperty.call(values, 'syncDiagnostics')) diagnostics = values.syncDiagnostics || null;
+            if (Object.prototype.hasOwnProperty.call(values, 'betterSmsCacheSafetyNotice1192')) {
+                cacheSafetyMetadata = values.betterSmsCacheSafetyNotice1192 || null;
+            }
+            // A downgrade may replace the cache without knowing our extra key.
+            // Only attach the notice when both its schema and timestamp match.
+            const noticeMatchesCache = cacheSafetyMetadata && lastUpdatedISO &&
+                cacheSafetyMetadata.updatedAt === lastUpdatedISO && cacheSafetyMetadata.schema === cacheSchemaVersion &&
+                cacheSafetyMetadata.fingerprint === cacheFingerprint(homework, reminders, sourceStartDate, sourceEndDate) &&
+                typeof cacheSafetyMetadata.notice === 'string';
+            const syncedNotice = diagnostics && diagnostics.status === 'synced' &&
+                (!lastUpdatedISO || diagnostics.attemptedAt === lastUpdatedISO) && typeof diagnostics.notice === 'string';
+            cachedSafetyNotice = syncedNotice ? diagnostics.notice : noticeMatchesCache ? cacheSafetyMetadata.notice : '';
         } else if (initial && Array.isArray(values.homeworkList) && values.homeworkList.length) {
             // Old versions merged the two sections, so those rows cannot safely
             // be presented as homework after the upgrade. Completion ticks stay.
@@ -630,74 +1056,224 @@
         return pending;
     }
 
+    async function fetchHtmlRecords(from, signal) {
+        let directError = null;
+        try { return { data: await CLIENT.fetchRecords(from, { signal }), source: 'extension' }; }
+        catch (error) {
+            if (signal && signal.aborted) throw error;
+            directError = error;
+        }
+        try { return { data: await fetchViaTab(from), source: 'sms-tab' }; }
+        catch (fallbackError) {
+            if (signal && signal.aborted) throw fallbackError;
+            if (directError && directError.diagnostics) throw directError;
+            if (fallbackError && fallbackError.diagnostics) throw fallbackError;
+            throw new Error('請先登入 SMS，開啟並重新載入學生頁面，再按「重新整理」。');
+        }
+    }
+    async function fetchHtmlCalendar(kind, month, signal) {
+        let directError = null;
+        try { return { data: await globalThis.BetterSMSCalendarClient.fetchCalendar(kind, month, { signal }), source: 'extension' }; }
+        catch (error) { if (signal && signal.aborted) throw error; directError = error; }
+        try { return { data: await fetchCalendarViaTab(kind, month), source: 'sms-tab' }; }
+        catch (error) { if (signal && signal.aborted) throw error; throw directError || error; }
+    }
     async function syncRecords() {
         const number = ++requestNumber;
         if (requestController) requestController.abort();
         requestController = new AbortController();
         const controller = requestController;
         const from = requestedFromDate();
+        const range = DATE.getFilterRange(state.dateFilter, new Date(), state.customDate);
+        const through = range && range.end ? DATE.toDateKey(range.end) : '';
         requestFromDate = from;
-        isFetching = true; uiMessage = ''; renderStatus(); renderRecords();
-        let directError = null;
-        let source = 'extension';
+        isFetching = true; renderStatus(); renderRecords();
         try {
-            let data;
-            try {
-                data = await CLIENT.fetchRecords(from, { signal: controller.signal });
-            } catch (error) {
-                if (controller.signal.aborted || number !== requestNumber) return;
-                directError = error;
-                source = 'sms-tab';
-                try { data = await fetchViaTab(from); }
-                catch (fallbackError) {
-                    if (directError && directError.diagnostics) throw directError;
-                    if (fallbackError && fallbackError.diagnostics) throw fallbackError;
-                    const detail = directError && directError.message && !/failed to fetch|load failed|networkerror/i.test(directError.message)
-                        ? `${directError.message} ` : '';
-                    throw new Error(`${detail}請先登入 SMS，開啟並重新載入學生頁面，再按「重新整理」。`);
-                }
-            }
+            const result = await syncService.records(from, controller.signal, through);
             if (number !== requestNumber || controller.signal.aborted) return;
+            const data = result.data;
+            // The selected end can change while a request is in flight, even
+            // when the old cache already covered it. Never commit the obsolete
+            // shorter API result as if it covered the latest selection.
+            const currentRange = DATE.getFilterRange(state.dateFilter, new Date(), state.customDate);
+            const currentEnd = currentRange && currentRange.end ? DATE.toDateKey(currentRange.end) : '';
+            if (result.source === 'api' && data && data.sourceEndDate && currentEnd && currentEnd > data.sourceEndDate && currentEnd !== through) {
+                void syncRecords(); return;
+            }
             if (!data || !Array.isArray(data.homeworkList) || !Array.isArray(data.reminderList) ||
-                !DATE.fromDateKey(data.sourceStartDate) || data.sourceStartDate > from) {
-                throw new Error('SMS 回傳的資料或日期範圍不完整，保留上次成功資料。');
+                !DATE.fromDateKey(data.sourceStartDate) || data.sourceStartDate > from ||
+                (data.sourceEndDate && !DATE.fromDateKey(data.sourceEndDate))) {
+                throw new Error('同步資料或日期範圍不完整，保留上次成功資料。');
             }
             const now = new Date();
             const syncDiagnostics = {
-                version: VERSION, status: 'synced', attemptedAt: now.toISOString(), source,
+                version: VERSION, status: 'synced', attemptedAt: now.toISOString(), source: result.source,
+                fallback: Boolean(result.fallback), fallbackReason: result.fallbackReason || '', notice: result.notice || '',
                 ...(data.diagnostics || {})
             };
-            await commitLatest(number, {
-                recordsSchemaVersion: SCHEMA_VERSION,
-                homeworkList: data.homeworkList,
-                reminderList: data.reminderList,
-                sourceStartDate: data.sourceStartDate,
+            const values = {
+                recordsSchemaVersion: result.source === 'api'
+                    ? (data.unverifiedFirstDay ? API_FIRST_DAY_SCHEMA_VERSION : API_SCHEMA_VERSION) : SCHEMA_VERSION,
+                homeworkList: data.homeworkList, reminderList: data.reminderList,
+                sourceStartDate: data.sourceStartDate, sourceEndDate119: data.sourceEndDate || '',
                 lastUpdated: formatTime(now), lastUpdatedISO: now.toISOString(),
-                isSynced: true, lastSyncError: '', syncDiagnostics
-            });
+                isSynced: true, lastSyncError: '', syncDiagnostics,
+                betterSmsCacheSafetyNotice1192: {
+                    updatedAt: now.toISOString(),
+                    schema: result.source === 'api' ? (data.unverifiedFirstDay ? API_FIRST_DAY_SCHEMA_VERSION : API_SCHEMA_VERSION) : SCHEMA_VERSION,
+                    fingerprint: cacheFingerprint(data.homeworkList, data.reminderList, data.sourceStartDate, data.sourceEndDate || ''),
+                    notice: result.notice || ''
+                }
+            };
+            if (result.htmlReference) values.betterSmsHtmlReference119 = result.htmlReference;
+            if (result.apiReference) values.betterSmsApiReference119 = result.apiReference;
+            await commitLatest(number, values);
         } catch (error) {
             if (number !== requestNumber || controller.signal.aborted) return;
-            const message = String((error && error.message) || 'SMS 抓取失敗。');
+            const message = String((error && error.message) || '同步失敗。');
             const syncDiagnostics = {
                 version: VERSION, status: 'error', attemptedAt: new Date().toISOString(),
                 error: message, ...((error && error.diagnostics) || {})
             };
             try {
-                // Do not erase cached lists, source date, or the last successful time.
+                // Do not erase cached lists, source range, completion keys or the last success time.
                 await commitLatest(number, { isSynced: false, lastSyncError: message, syncDiagnostics });
             } catch (_storageError) {
                 lastSyncError = `無法儲存同步狀態：${message}`;
             }
-            // A first failed sync has no v2 cache; show its error locally too.
             if (!cacheUsable) { isSynced = false; lastSyncError = message; diagnostics = syncDiagnostics; }
         } finally {
             if (number === requestNumber) { isFetching = false; requestFromDate = ''; renderStatus(); renderDeveloper(); renderRecords(); animateResults(); }
         }
     }
 
+    async function refreshTokenStatus() {
+        const status = $('api-token-status');
+        try {
+            const mode = await vault.status();
+            status.classList.remove('is-error');
+            status.textContent = mode === 'local' ? '已設定：保存在此 Chrome 設定檔（非加密密碼庫）。' :
+                mode === 'session' ? '已設定：只在目前瀏覽器工作階段使用。' : '尚未設定 API 權杖。';
+            setWarningGroup('token-status', '設定・權杖', []);
+        } catch (_error) {
+            status.classList.remove('is-error'); status.textContent = '權杖狀態：—';
+            setWarningGroup('token-status', '設定・權杖', [{ text:'未能讀取權杖狀態；請檢查瀏覽器儲存權限。', severity:'error' }]);
+        }
+    }
+    function setSyncPreference(value) {
+        const pending = preferenceSaveQueue.catch(() => {}).then(async () => {
+            if (!['api', 'html'].includes(value)) throw new Error('請先選擇同步方式。');
+            await storageSet({ betterSmsSyncPreference119: value });
+            setWarningGroup('preference', '設定・同步方式', []);
+            syncPreference = value;
+            $('sync-preference').value = value;
+            $('sync-setup').hidden = true;
+            if (calendarUI && calendarUI.sourceChanged) calendarUI.sourceChanged();
+            void syncRecords();
+        });
+        preferenceSaveQueue = pending.catch(() => {});
+        return pending;
+    }
+    function suspendCredentialRequests() {
+        if (requestController) requestController.abort();
+        if (calendarUI && calendarUI.suspendSource) calendarUI.suspendSource();
+    }
+    function bindSyncSettings() {
+        const setupStatus = $('sync-setup-status');
+        document.querySelectorAll('input[name="sync-setup-choice"]').forEach(radio => radio.addEventListener('change', () => {
+            $('sync-setup-confirm').disabled = !document.querySelector('input[name="sync-setup-choice"]:checked');
+            if (radio.checked && radio.value === 'api') $('setup-token-details').open = true;
+        }));
+        $('sync-setup-confirm').addEventListener('click', async () => {
+            const button = $('sync-setup-confirm');
+            const selected = document.querySelector('input[name="sync-setup-choice"]:checked');
+            if (!selected) return;
+            button.disabled = true; setupStatus.classList.remove('is-error'); setupStatus.textContent = '正在儲存…';
+            try {
+                const input = $('setup-api-token');
+                if (input.value.trim()) { suspendCredentialRequests(); await vault.save(input.value, $('setup-api-remember').checked); input.value = ''; }
+                await setSyncPreference(selected.value);
+                setupStatus.textContent = '';
+                $('setup-api-token').removeAttribute('aria-invalid');
+                setWarningGroup('setup', '首次同步設定', []);
+                await refreshTokenStatus();
+            } catch (error) {
+                const text = (error && error.message) || '未能儲存設定，請重試。';
+                setupStatus.classList.remove('is-error'); setupStatus.textContent = '';
+                $('setup-api-token').setAttribute('aria-invalid', 'true');
+                setWarningGroup('setup', '首次同步設定', [{ text, severity:'error', actionLabel:'前往設定',
+                    action:() => { $('setup-token-details').open = true; $('setup-api-token').focus({ preventScroll:true }); } }]);
+                announceActionWarning('首次同步設定', text);
+            } finally { button.disabled = false; }
+        });
+        $('sync-preference').addEventListener('change', async event => {
+            const value = event.target.value;
+            try { await setSyncPreference(value); }
+            catch (_error) {
+                event.target.value = syncPreference;
+                const text = '未能儲存同步方式，請重試。';
+                setWarningGroup('preference', '設定・同步方式', [{ text, severity:'error', actionLabel:'前往設定',
+                    action:() => focusWarningSetting('sync-preference') }]);
+                announceActionWarning('設定・同步方式', text);
+            }
+        });
+        $('save-api-token').addEventListener('click', async () => {
+            const input = $('settings-api-token'), status = $('api-token-status');
+            try {
+                suspendCredentialRequests();
+                await vault.save(input.value, $('settings-api-remember').checked); input.value = '';
+                input.removeAttribute('aria-invalid'); setWarningGroup('token-action', '設定・權杖', []);
+                await refreshTokenStatus();
+                if (calendarUI && calendarUI.sourceChanged) calendarUI.sourceChanged();
+                void syncRecords();
+            } catch (error) {
+                const text = (error && error.message) || '未能儲存權杖，請重試。';
+                input.setAttribute('aria-invalid', 'true'); status.classList.remove('is-error'); status.textContent = '權杖未更新。';
+                setWarningGroup('token-action', '設定・權杖', [{ text, severity:'error', actionLabel:'前往設定',
+                    action:() => focusWarningSetting('settings-api-token', 'settings-token-details') }]);
+                announceActionWarning('設定・權杖', text);
+            }
+        });
+        $('delete-api-token').addEventListener('click', async () => {
+            const status = $('api-token-status');
+            try {
+                suspendCredentialRequests();
+                await vault.clear(); $('settings-api-token').value = ''; $('setup-api-token').value = '';
+                $('settings-api-token').removeAttribute('aria-invalid'); setWarningGroup('token-action', '設定・權杖', []);
+                await refreshTokenStatus();
+                if (calendarUI && calendarUI.sourceChanged) calendarUI.sourceChanged();
+                void syncRecords();
+            } catch (_error) {
+                const text = '未能完全刪除權杖，請重試。';
+                status.classList.remove('is-error'); status.textContent = '權杖狀態：—';
+                setWarningGroup('token-action', '設定・權杖', [{ text, severity:'error', actionLabel:'前往設定',
+                    action:() => focusWarningSetting('delete-api-token', 'settings-token-details') }]);
+                announceActionWarning('設定・權杖', text);
+            }
+        });
+    }
+
+    function focusWarningSetting(targetId, detailsId) {
+        if ($('settings-panel').hidden) $('settings-button').click();
+        if (detailsId && $(detailsId)) $(detailsId).open = true;
+        const target = $(targetId);
+        if (target) { if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block:'center' }); target.focus({ preventScroll:true }); }
+    }
+    function focusWarningDate(inputId) {
+        const isAnalysis = inputId === 'analysis-custom-date';
+        if (isAnalysis && state.activeTab !== 'analysis') chooseTab('analysis');
+        const disclosure = $(isAnalysis ? 'analysis-date-accordion' : 'date-accordion');
+        if (disclosure && !disclosure.open) disclosure.querySelector('summary').click();
+        if (datePicker) datePicker.focus($(inputId)); else $(inputId).focus({ preventScroll:true });
+    }
+    function clearCustomDateWarning() {
+        setWarningGroup('validation-custom', '日期篩選', []);
+        $('custom-date').removeAttribute('aria-invalid'); $('analysis-custom-date').removeAttribute('aria-invalid');
+    }
+
     function closeQuickDate() {
         const details = $('date-accordion');
-        const targetOpen = details.dataset.uiOpen == null ? details.open : details.dataset.uiOpen === 'true';
+        const targetOpen = globalMotion && details.dataset.uiOpen != null ? details.dataset.uiOpen === 'true' : details.open;
         if (!targetOpen) return;
         if (globalMotion) globalMotion.close(details);
         else { details.open = false; details.dataset.uiOpen = 'false'; }
@@ -721,102 +1297,31 @@
         }
         if (focus) $(`tab-${name}`).focus();
     }
-    // Keep the real details/summary and controls; only animate their visual
-    // popover. No subject values or filtering behaviour are changed.
-    function bindProfileMenuMotion() {
-        const details = $('profile-accordion');
-        const summary = details.querySelector('summary');
-        const panel = $('profile-menu');
-        let targetOpen = details.open;
-        let active = null;
-        const hiddenFrame = { opacity: 0, transform: 'translateY(-6px)' };
-        const visibleFrame = { opacity: 1, transform: 'translateY(0)' };
-
-        function settle() {
-            const previous = active;
-            active = null;
-            if (previous) previous.cancel();
-            details.open = targetOpen;
-            summary.setAttribute('aria-expanded', String(targetOpen));
-            panel.removeAttribute('inert');
-            panel.removeAttribute('aria-hidden');
-        }
-        function request(open) {
-            if (open) {
-                if (globalMotion) globalMotion.close($('date-accordion'));
-                else $('date-accordion').open = false;
+    function bindEvents() {
+        const quickFilter = $('date-accordion');
+        const quickSummary = quickFilter.querySelector('summary');
+        // This is an inline disclosure, not a floating panel: selecting a date
+        // keeps it open so the user can also adjust subjects in the same place.
+        quickSummary.addEventListener('click', () => {
+            const open = globalMotion && quickFilter.dataset.uiOpen != null ? quickFilter.dataset.uiOpen === 'true' : quickFilter.open;
+            if (!open) return;
+            if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
+            if (datePicker && datePicker.isOpen()) datePicker.close(false, true);
+        });
+        quickFilter.addEventListener('toggle', () => {
+            // Native details remains usable if the motion helper is unavailable.
+            if (!globalMotion) {
+                quickFilter.dataset.uiOpen = String(quickFilter.open);
+                quickSummary.setAttribute('aria-expanded', String(quickFilter.open));
+            }
+            if (!quickFilter.open) {
+                if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
                 if (datePicker && datePicker.isOpen()) datePicker.close(false, true);
             }
-            if (!open && subjectPicker) subjectPicker.close(false, true);
-            const wasVisible = details.open;
-            let from = null;
-            if (active && wasVisible) {
-                const computed = getComputedStyle(panel);
-                from = { opacity: computed.opacity, transform: computed.transform === 'none' ? 'translateY(0)' : computed.transform };
-            }
-            const previous = active;
-            active = null;
-            if (previous) previous.cancel();
-            targetOpen = open;
-            summary.setAttribute('aria-expanded', String(open));
-            if (open) {
-                details.open = true;
-                panel.removeAttribute('inert');
-                panel.removeAttribute('aria-hidden');
-            } else {
-                if (panel.contains(document.activeElement)) summary.focus({ preventScroll: true });
-                panel.setAttribute('inert', '');
-                panel.setAttribute('aria-hidden', 'true');
-            }
-            const motion = globalThis.BetterSMSMotion;
-            if ((!wasVisible && !open) || state.motionStyle === 'off' || !motion || motion.reducedMotion() || typeof panel.animate !== 'function') {
-                settle(); return;
-            }
-            try {
-                const animation = panel.animate([from || (open ? hiddenFrame : visibleFrame), open ? visibleFrame : hiddenFrame], {
-                    duration: motion.SPEEDS[motion.validSpeed(state.motionSpeed)],
-                    easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'both'
-                });
-                active = animation;
-                animation.id = 'better-sms-profile-menu';
-                if (typeof animation.addEventListener !== 'function') { settle(); return; }
-                const completed = () => { if (active === animation) settle(); };
-                animation.addEventListener('finish', completed, { once: true });
-                animation.addEventListener('cancel', completed, { once: true });
-            } catch (_error) { settle(); }
-        }
-        summary.addEventListener('click', event => {
-            // Summary still supports mouse, Enter and Space; we delay only the
-            // actual close so the same live controls can fade out first.
-            event.preventDefault();
-            request(!targetOpen);
         });
-        details.addEventListener('toggle', () => {
-            // Respect an external change to the native details element too.
-            if (active) return;
-            targetOpen = details.open;
-            if (!targetOpen && subjectPicker) subjectPicker.close(false, true);
-            summary.setAttribute('aria-expanded', String(targetOpen));
-        });
-        return { settle, close:() => request(false) };
-    }
-
-    function bindEvents() {
-        const profileMenu = bindProfileMenuMotion();
-        const settleProfileMenu = profileMenu.settle;
-        // These are separate entries in one toolbar. Only one floating panel
-        // is open at once, so neither obscures the other on a narrow screen.
-        $('date-accordion').querySelector('summary').addEventListener('click', () => {
-            const d = $('date-accordion');
-            const open = d.dataset.uiOpen == null ? d.open : d.dataset.uiOpen === 'true';
-            if (!open) profileMenu.close();
-        });
-        document.addEventListener('pointerdown', event => {
-            if (!$('date-accordion').contains(event.target) && !(datePicker && datePicker.contains(event.target))) closeQuickDate();
-        }, true);
         document.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && $('date-accordion').contains(document.activeElement)) {
-                closeQuickDate(); $('date-accordion').querySelector('summary').focus({ preventScroll:true });
+            if (event.key === 'Escape' && quickFilter.contains(document.activeElement)) {
+                event.preventDefault(); closeQuickDate(); quickSummary.focus({ preventScroll:true });
             }
         });
         const profileFields = { 'profile-math': 'mathGroup', 'profile-x1': 'x1', 'profile-x2': 'x2', 'profile-x3': 'x3' };
@@ -826,20 +1331,22 @@
             if (calendarUI) calendarUI.profileChanged();
         }));
         document.querySelectorAll('.date-btn').forEach(button => button.addEventListener('click', () => {
-            state.dateFilter = button.dataset.dateFilter; uiMessage = '';
+            state.dateFilter = button.dataset.dateFilter; clearCustomDateWarning();
             saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
-            if ($('date-accordion').contains(button)) closeQuickDate();
         }));
         function applyCustomDate(inputId) {
             const selected = $(inputId).value;
             if (!DATE.fromDateKey(selected)) {
-                uiMessage = '請先選擇有效的指定日期。'; renderStatus();
+                const text = '請先選擇有效的指定日期。';
+                $(inputId).setAttribute('aria-invalid', 'true');
+                setWarningGroup('validation-custom', '日期篩選', [{ text, severity:'error', actionLabel:'前往日期',
+                    action:() => focusWarningDate(inputId) }]);
                 if (datePicker) datePicker.focus($(inputId)); else $(inputId).focus();
+                announceActionWarning('日期篩選', text);
                 return;
             }
-            state.customDate = selected; state.dateFilter = 'CUSTOM'; uiMessage = '';
+            state.customDate = selected; state.dateFilter = 'CUSTOM'; clearCustomDateWarning();
             saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
-            if (inputId === 'custom-date') closeQuickDate();
         }
         $('apply-custom-date').addEventListener('click', () => applyCustomDate('custom-date'));
         $('analysis-apply-custom-date').addEventListener('click', () => applyCustomDate('analysis-custom-date'));
@@ -847,13 +1354,21 @@
         $('dev-refresh').addEventListener('click', () => { $('dev-message').textContent = '正在重新抓取…'; void syncRecords(); });
         $('dev-mode-toggle').addEventListener('change', event => {
             developerMode = event.target.checked; renderDeveloper();
-            void storageSet({ developerMode }).catch(error => { $('dev-message').textContent = `儲存失敗：${error.message}`; });
+            void storageSet({ developerMode }).then(() => setWarningGroup('developer', '開發者', [])).catch(error => {
+                const text = `開發者模式儲存失敗：${error.message}`;
+                $('dev-message').textContent = ''; setWarningGroup('developer', '開發者', [{ text, severity:'error' }]);
+                announceActionWarning('開發者', text);
+            });
         });
         $('dev-copy').addEventListener('click', async () => {
             try {
                 await navigator.clipboard.writeText(JSON.stringify(diagnostics || { status: 'unknown' }, null, 2));
                 $('dev-message').textContent = '診斷資料已複製（不含功課或提醒內容）。';
-            } catch (_error) { $('dev-message').textContent = '複製失敗，請手動選取診斷資料。'; }
+                setWarningGroup('developer', '開發者', []);
+            } catch (_error) {
+                const text = '複製失敗，請手動選取診斷資料。'; $('dev-message').textContent = '';
+                setWarningGroup('developer', '開發者', [{ text, severity:'error' }]); announceActionWarning('開發者', text);
+            }
         });
         for (const name of ['homework', 'reminders', 'analysis', 'calendar']) {
             $(`tab-${name}`).addEventListener('click', () => chooseTab(name));
@@ -873,7 +1388,7 @@
             // only our own in-flight animations. Saved style/speed stay intact.
             document.documentElement.dataset.lowPerformance = String(state.lowPerformance);
             if (state.lowPerformance) {
-                settleProfileMenu(); if (globalMotion) globalMotion.settle();
+                if (globalMotion) globalMotion.settle();
                 if (globalThis.BetterSMSMotion) globalThis.BetterSMSMotion.cancelOwnedAnimations();
             }
             saveState(); renderMotionControls();
@@ -881,7 +1396,7 @@
         $('motion-style').addEventListener('change', event => {
             state.motionStyle = globalThis.BetterSMSMotion.validStyle(event.target.value);
             if (state.motionStyle === 'off') {
-                settleProfileMenu(); if (globalMotion) globalMotion.settle();
+                if (globalMotion) globalMotion.settle();
                 if (globalThis.BetterSMSMotion) globalThis.BetterSMSMotion.cancelUIAnimations();
             }
             saveState(); renderMotionControls(); previewMotion();
@@ -898,7 +1413,7 @@
         if (typeof window.matchMedia === 'function') {
             const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
             if (preference && typeof preference.addEventListener === 'function') preference.addEventListener('change', event => {
-                if (event.matches) { settleProfileMenu(); if (globalMotion) globalMotion.settle(); }
+                if (event.matches) { if (globalMotion) globalMotion.settle(); }
                 renderMotionControls();
             });
         }
@@ -947,25 +1462,39 @@
         };
         $('settings-button').addEventListener('click', () => showSettings(!isSettingsOpen()));
         $('settings-close').addEventListener('click', () => showSettings(false));
+        $('export-ipad').addEventListener('click', () => { void exportForIpad(); });
         document.addEventListener('keydown', event => { if (event.key === 'Escape' && isSettingsOpen()) showSettings(false); });
         document.addEventListener('click', event => {
             if (isSettingsOpen() && !$('settings-panel').contains(event.target) && !$('settings-button').contains(event.target) &&
+                !$('sync-info-anchor').contains(event.target) &&
                 !(datePicker && datePicker.contains(event.target)) &&
                 !(subjectPicker && subjectPicker.contains(event.target))) showSettings(false, false);
         });
         $('apply-from-date').addEventListener('click', () => {
             const date = $('fetch-from-date').value;
             if (!DATE.fromDateKey(date)) {
-                uiMessage = '請先選擇有效的載入起始日期。'; renderStatus();
-                if (datePicker) datePicker.focus($('fetch-from-date'));
+                const text = '請先選擇有效的載入起始日期。';
+                $('fetch-from-date').setAttribute('aria-invalid', 'true');
+                setWarningGroup('validation-from', '設定・載入日期', [{ text, severity:'error', actionLabel:'前往設定',
+                    action:() => focusWarningSetting('fetch-from-date') }]);
+                if (datePicker) datePicker.focus($('fetch-from-date')); else $('fetch-from-date').focus();
+                announceActionWarning('設定・載入日期', text);
                 return;
             }
-            state.fromDate = date; expandForCurrentFilter(); saveState(); uiMessage = '';
+            state.fromDate = date; expandForCurrentFilter(); saveState();
+            $('fetch-from-date').removeAttribute('aria-invalid'); setWarningGroup('validation-from', '設定・載入日期', []);
             renderControls(); void syncRecords();
         });
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
+        vault = globalThis.BetterSMSTokenVault.create(chrome.storage);
+        const apiClient = globalThis.BetterSMSApiClient.create({ getToken: () => vault.token(), rateStore: vault.rateStore });
+        syncService = globalThis.BetterSMSSyncService.create({
+            apiClient, getPreference: () => syncPreference,
+            getState: () => ({ htmlReference, apiReference, completed, decisions: completionDecisions }),
+            fetchHtmlRecords, fetchHtmlCalendar
+        });
         trackHeaderSize();
         // If enhancement is unsupported, keep the original native fields
         // and continue loading the user's settings and saved records.
@@ -984,7 +1513,7 @@
         }
         try {
             if (!globalThis.BetterSMSCompactPopover) throw new Error('Popover unavailable');
-            globalThis.BetterSMSCompactPopover.attach($('sync-info-anchor'), $('sync-info-button'), $('sync-details'));
+            syncPopover = globalThis.BetterSMSCompactPopover.attach($('sync-info-anchor'), $('sync-info-button'), $('sync-details')); 
         } catch (_error) {
             // CSS hover/focus keeps the existing details accessible without
             // making a tall sticky header or disabling the keyboard trigger.
@@ -995,7 +1524,11 @@
         }
         if (globalThis.BetterSMSCalendarUI) {
             calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab,
-                onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); renderHeader(); } });
+                fetchSelectedCalendar: (kind, month, signal) => syncService.calendar(kind, month, signal),
+                onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); renderHeader(); },
+                onWarnings: result => setWarningGroup('calendar', `月曆・${result.kind === 'quiz' ? '小測' : '留堂'}（${result.month}）`, result.items),
+                openCalendar: () => { if (state.activeTab !== 'calendar') chooseTab('calendar'); },
+                openWarnings: () => openWarningPanel(true) });
             calendarUI.bind();
         }
         if (globalThis.BetterSMSGlassNavigation) {
@@ -1005,20 +1538,38 @@
                 getState:() => state, choose:(name, focus) => chooseTab(name, focus)
             });
         }
-        bindEvents();
+        bindEvents(); bindSyncSettings();
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== 'local') return;
+            if ((changes.completedHomeworkMap || changes.betterSmsCompletionDecisions119) && !pendingCompletionChanges) {
+                // Read the latest state rather than an older queued change event.
+                void reloadCompletion();
+            }
             const values = {};
-            // Preferences and checkboxes are written by this popup itself.
-            // Reapplying its older queued writes could revert a newer user choice.
-            for (const key of ['homeworkList', 'reminderList', 'recordsSchemaVersion', 'sourceStartDate', 'lastUpdated', 'isSynced', 'lastSyncError', 'syncDiagnostics', 'developerMode']) {
+            // Preferences are written by this popup itself. Reapplying an
+            // older queued write could revert a newer user choice.
+            for (const key of ['homeworkList', 'reminderList', 'recordsSchemaVersion', 'sourceStartDate', 'sourceEndDate119', 'lastUpdated', 'lastUpdatedISO', 'isSynced', 'lastSyncError', 'syncDiagnostics', 'betterSmsCacheSafetyNotice1192', 'developerMode', 'betterSmsHtmlReference119', 'betterSmsApiReference119']) {
                 if (changes[key]) values[key] = changes[key].newValue;
             }
             if (Object.keys(values).length) applyStored(values);
         });
         try {
-            const values = await storageGet(['savedState', 'homeworkList', 'reminderList', 'recordsSchemaVersion', 'completedHomeworkMap', 'sourceStartDate', 'lastUpdated', 'isSynced', 'lastSyncError', 'syncDiagnostics', 'developerMode']);
+            const values = await storageGet(['savedState', 'homeworkList', 'reminderList', 'recordsSchemaVersion', 'completedHomeworkMap',
+                'betterSmsCompletionDecisions119', 'betterSmsHtmlReference119', 'betterSmsApiReference119', 'betterSmsSyncPreference119',
+                'sourceStartDate', 'sourceEndDate119', 'lastUpdated', 'lastUpdatedISO', 'isSynced', 'lastSyncError', 'syncDiagnostics', 'betterSmsCacheSafetyNotice1192', 'developerMode']);
             applyStored(values, true);
+            // The existing schema-2 cache was populated by HTML before 1.19.
+            // Keep a separate reference before an API sync replaces the view.
+            if (!htmlReference && values.recordsSchemaVersion === SCHEMA_VERSION && cacheUsable && Array.isArray(values.homeworkList) && Array.isArray(values.reminderList) &&
+                DATE.fromDateKey(values.sourceStartDate) && !(values.syncDiagnostics && values.syncDiagnostics.source === 'api') && !values.sourceEndDate119) {
+                htmlReference = { from: values.sourceStartDate, homework: values.homeworkList, reminders: values.reminderList };
+            }
+            const selected = values.betterSmsSyncPreference119;
+            const configured = selected === 'api' || selected === 'html';
+            syncPreference = configured ? selected : 'html';
+            $('sync-preference').value = syncPreference;
+            $('sync-setup').hidden = configured;
+            void refreshTokenStatus();
             // Persist legacy-field migration without altering groups or completion ticks.
             if (values.savedState && (Object.prototype.hasOwnProperty.call(values.savedState, 'modules') ||
                 Object.prototype.hasOwnProperty.call(values.savedState, 'student'))) saveState();
