@@ -907,13 +907,14 @@
   <link rel="stylesheet" href="ui-motion.css">
   <link rel="stylesheet" href="subject-cards.css">
   <link rel="stylesheet" href="compact-refinements.css">
+  <link rel="stylesheet" href="quick-filter-1182.css">
 </head>
 <body>
   <div class="header">
     <div class="header-main">
       <div id="brand-title-group" class="header-title-group">
-        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.18.1" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
-        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.18.1</div>
+        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.18.2 Alpha" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
+        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.18.2 Alpha</div>
       </div>
       <nav id="header-breadcrumb" class="header-breadcrumb" aria-label="目前頁面">
         <span class="breadcrumb-brand">BetterSMS</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
@@ -943,12 +944,14 @@
 
 
   <div class="quick-filter-row">
-  <details class="date-box" id="date-accordion">
-    <summary class="date-summary">
-      <span class="quick-date-label">日期 <span id="date-filter-summary" class="date-current">全部已載入</span></span>
-      <span class="chevron-icon" aria-hidden="true">▼</span>
-    </summary>
+    <details class="date-box" id="date-accordion">
+      <summary class="date-summary" aria-controls="quick-filter-panel" aria-expanded="false">
+        <span class="quick-date-label">日期及選科 <span id="date-filter-summary" class="date-current">全部已載入</span><span id="profile-summary-tag" class="visually-hidden">全部組別（未設定）</span></span>
+        <span class="chevron-icon" aria-hidden="true">▼</span>
+      </summary>
+      <div class="quick-filter-panel" id="quick-filter-panel">
     <div class="date-content">
+      <h3 class="quick-filter-section-title">日期篩選</h3>
       <div class="date-filter-group" aria-label="日期篩選">
         <button type="button" class="date-btn active" data-date-filter="ALL">全部已載入</button>
         <button type="button" class="date-btn" data-date-filter="TODAY">今天</button>
@@ -963,14 +966,6 @@
         <button id="apply-custom-date" class="small-button" type="button">查看該日</button>
       </div>
     </div>
-  </details>
-
-  <details class="profile-box" id="profile-accordion">
-    <summary class="profile-summary" aria-label="選科設定" aria-controls="profile-menu" aria-expanded="false" title="選科設定">
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.75h12a1.5 1.5 0 0 1 1.5 1.5v11.5A1.5 1.5 0 0 1 19 19.25H7a3 3 0 0 1-3-3v-8.5a3 3 0 0 1 3-3Z"/><path d="M7 4.75v14.5M10 9h7M10 12.5h5M10 16h4"/></svg>
-      <span class="quick-profile-label" aria-hidden="true">選科</span>
-      <span id="profile-summary-tag" class="profile-tag visually-hidden">全部組別（未設定）</span>
-    </summary>
     <div class="profile-content" id="profile-menu">
       <h3 class="profile-panel-title">選科設定</h3>
       <div class="profile-grid">
@@ -1013,7 +1008,8 @@
 
       </div>
     </div>
-  </details>
+      </div>
+    </details>
   </div>
 
   <svg class="liquid-definitions" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
