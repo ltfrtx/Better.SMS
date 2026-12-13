@@ -14,12 +14,13 @@ const source = path.resolve(process.env.BETTERSMS_EXTENSION || path.join(__dirna
 const manifest = JSON.parse(fs.readFileSync(path.join(source,'manifest.json'),'utf8'));
 const version = manifest.version, versionName = manifest.version_name || version;
 const fixture = fs.readFileSync(path.join(source,'tests/fixtures/sms-synthetic.html'),'utf8');
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1160-smoke-'));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-117-smoke-'));
 const screens = process.env.BETTERSMS_SCREENSHOT_DIR || '';
 const oldExtensions = (process.env.BETTERSMS_OLD_EXTENSIONS || '').split(path.delimiter).filter(Boolean);
 const fixedDate = '2026-10-29';
 const fictionalTeacher = '示例老師', fictionalName = '虛構閱讀練習';
 const completedId = `29/10/2026_English_${fictionalName}_${fictionalTeacher}`;
+const completedReminderId = `reminder:29/10/2026_English_虛構提示_${fictionalTeacher}`;
 const initial = {dateFilter:'ALL',fromDate:fixedDate,mathGroup:'ALL',x1:'ALL',x2:'ALL',x3:'ALL',
     viewMode:'tabs',activeTab:'homework',theme:'light',motionStyle:'glass',motionSpeed:'normal',futureFlag:'fictional-kept'};
 let contextNumber=0;
@@ -44,7 +45,8 @@ async function launch(extension, viewport={width:800,height:600}, fixtureType='d
     const dir=path.join(scratch,`profile-${++contextNumber}`);
     const context=await chromium.launchPersistentContext(dir,{headless:false,viewport,locale:'zh-HK',timezoneId:'Asia/Hong_Kong',
         args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`,'--no-sandbox',
-            '--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND']});
+            '--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND',
+            ...(process.env.BETTERSMS_DEVICE_SCALE?[`--force-device-scale-factor=${process.env.BETTERSMS_DEVICE_SCALE}`]:[])]});
     await context.route('**/*',async route=>{
         const url=route.request().url();
         if (url.startsWith('chrome-extension:') || url.startsWith('data:')) return route.continue();
@@ -69,6 +71,12 @@ async function launch(extension, viewport={width:800,height:600}, fixtureType='d
 }
 async function close(context) {await context.close();fs.rmSync(context.__profile,{recursive:true,force:true});}
 async function workerFor(context) {return context.serviceWorkers()[0] || await context.waitForEvent('serviceworker',{timeout:15000});}
+// The menu deliberately floats until hovered; place the real pointer on it
+// before Playwright's stability check, just as a user would when selecting.
+async function pauseSubjectMenu(page) {
+    const panel=page.locator('#better-sms-subject-picker');await panel.waitFor({state:'visible'});
+    const r=await panel.boundingBox();await page.mouse.move(r.x+12,r.y+12);
+}
 async function settings(page) {
     const panel=page.locator('#settings-panel');
     if(await panel.getAttribute('data-closing')==='true') await panel.waitFor({state:'hidden'});
@@ -86,8 +94,18 @@ async function waitSaved(page, fields) {
     await page.waitForFunction(expected=>new Promise(resolve=>chrome.storage.local.get('savedState',data=>resolve(
         Object.entries(expected).every(([key,value])=>data.savedState && data.savedState[key]===value)))),fields,{timeout:10000});
 }
+async function selectMotionStyle(page,style) {
+    const trigger=page.locator('#motion-style-glass-trigger');
+    if (await trigger.isVisible()) {
+        await trigger.click();
+        const index=['glass','slide','fade','off'].indexOf(style);
+        assert.ok(index>=0, `Unknown motion style ${style}`);
+        await pauseSubjectMenu(page);await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
+        await page.locator('#better-sms-subject-picker').waitFor({state:'hidden'});
+    } else await page.locator('#motion-style').selectOption(style);
+}
 async function chooseStyle(page,style,speed='normal') {
-    await settings(page); await page.locator('#motion-style').selectOption(style);
+    await settings(page); await selectMotionStyle(page,style);
     await page.locator('#motion-speed').evaluate((el,position)=>{el.value=position;el.dispatchEvent(new Event('input',{bubbles:true}));},
         {slow:'0',normal:'1',fast:'2'}[speed]);
     await waitSaved(page,{motionStyle:style,motionSpeed:speed}); await closeSettings(page);
@@ -231,16 +249,17 @@ async function verifyExistingFeatures(page) {
     });
     assert.deepEqual(menu,{expanded:'true',duration:520,interactive:true});
     await page.locator('#profile-math-glass-trigger').click();
-    await page.locator('#better-sms-subject-options [data-index="2"]').click();await waitSaved(page,{mathGroup:'Gp2'});
+    await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="2"]').click();await waitSaved(page,{mathGroup:'Gp2'});
     await page.locator('#profile-math-glass-trigger').click();
-    await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
+    await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
     await page.locator('#profile-accordion > summary').click();
     await page.locator('#date-accordion > summary').click();
     await page.locator('#date-accordion .date-btn[data-date-filter="TODAY"]').click();
     assert.equal(await page.locator('#date-filter-summary').textContent(),'今天');
     assert.equal(await page.locator('#hw-list .hw-card').count(),1);
-    await page.locator('#date-accordion .date-btn[data-date-filter="ALL"]').click();
+    await page.waitForFunction(()=>document.querySelector('#date-accordion').dataset.uiOpen==='false');
     await page.locator('#date-accordion > summary').click();
+    await page.locator('#date-accordion .date-btn[data-date-filter="ALL"]').click();
     assert.equal(await page.locator('#hw-list .hw-card').count(),2);
     await clickTab(page,'analysis');
     await page.locator('#analysis-date-accordion > summary').click();
@@ -256,7 +275,7 @@ async function verifyExistingFeatures(page) {
     await page.locator('#tutorial-layer').waitFor({state:'visible'});
     for(let i=0;i<6;i++)await page.locator('#tutorial-next').click();
     assert.equal(await page.locator('#tutorial-layer').isHidden(),true);
-    await clickTab(page,'homework');assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+    await clickTab(page,'homework');assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
 }
 async function pickerScreenshot(page,label) {
     if (!screens) return;
@@ -318,6 +337,7 @@ async function checkPickerAndGlobalMotion(page) {
     assert.equal(await page.locator('#analysis-custom-date').inputValue(),'');
     assert.equal((await stored(page)).savedState.customDate,'2024-02-29');
     await clickTab(page,'homework');
+    await page.locator('#date-accordion > summary').click();
     await page.locator('#date-accordion .date-btn[data-date-filter="ALL"]').click();await waitSaved(page,{dateFilter:'ALL'});
     await clickTab(page,'calendar');await page.locator('#calendar-content .calendar-grid').waitFor({state:'visible',timeout:15000});
     const slider=await page.evaluate(async()=>{
@@ -357,6 +377,7 @@ async function checkPickerAndGlobalMotion(page) {
     await page.locator('#sync-status.synced').waitFor({state:'visible',timeout:15000});
     await page.locator('input[name="theme"][value="dark"]').check();await closeSettings(page);
     await page.setViewportSize({width:320,height:480});await clickTab(page,'homework');
+    await page.locator('#date-accordion > summary').click();
     await trigger.scrollIntoViewIfNeeded();await trigger.click();await page.waitForTimeout(430);await pickerBounds(page);
     await pickerScreenshot(page,'picker-narrow-dark');
     await page.emulateMedia({forcedColors:'active'});
@@ -426,6 +447,42 @@ async function nativePopupProbe(context,worker,regularPage,id) {
         });
         await cdp.send('Target.sendMessageToTarget',{sessionId,message:JSON.stringify({id:current,method,params})});return response;
     }
+    async function pressAt(point) {
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y,button:'none'});
+        await command('Input.dispatchMouseEvent',{type:'mousePressed',x:point.x,y:point.y,button:'left',clickCount:1});
+        await command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x,y:point.y,button:'left',clickCount:1});
+    }
+    async function sweepTabs(label) {
+        const prepared=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {
+            document.body.scrollTop=0;const spacer=document.createElement('div');spacer.id='fictional-native-header-spacer';
+            spacer.style.height='1500px';document.body.append(spacer);return {width:innerWidth,height:innerHeight};})()`});
+        assert.ok(!prepared.exceptionDetails);
+        for(const [tab,expected] of [['homework','功課'],['reminders','提醒'],['analysis','時間分析'],['calendar','月曆・留堂']]) {
+            const point=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {
+                document.body.scrollTop=0;const e=document.querySelector('#tab-${tab}'),r=e.getBoundingClientRect();
+                const x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
+                return {x,y,hit:!!hit&&e.contains(hit)};})()`});
+            assert.ok(!point.exceptionDetails);assert.equal(point.result.value.hit,true,`${label} ${tab} tab is covered`);
+            await pressAt(point.result.value);
+            const checked=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>{
+                const tab=document.querySelector('#tab-${tab}'),title=document.querySelector('#brand-title'),sync=document.querySelector('#sync-info-button'),
+                    refresh=document.querySelector('#refresh'),crumb=document.querySelector('#header-breadcrumb');
+                const nodes=[title,sync,refresh,crumb],initial=nodes.map(n=>n.getBoundingClientRect().top);let maxScroll=0;const bad=[];
+                for(let y=0;y<=170;y+=10){document.body.scrollTop=y;maxScroll=Math.max(maxScroll,document.body.scrollTop);
+                    nodes.forEach((n,i)=>{const r=n.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                        if(!hit||!n.contains(hit)||Math.abs(r.top-initial[i])>1||r.left<0||r.right>innerWidth+1)bad.push(n.id);});}
+                document.body.scrollTop=0;const h=[...document.querySelectorAll('#hw-list .hw-card')],r=[...document.querySelectorAll('#reminder-list .hw-card')];
+                const expectedCount={'homework':h.length,'reminders':r.length,'analysis':h.filter(card=>!card.querySelector('.hw-checkbox').checked).length}['${tab}'];
+                resolve({selected:tab.getAttribute('aria-selected'),page:document.querySelector('#breadcrumb-page').textContent,
+                    count:document.querySelector('#total-count').textContent,expectedCount,maxScroll,bad});},450))`});
+            assert.ok(!checked.exceptionDetails);const result=checked.result.value;
+            assert.equal(result.selected,'true',`${label} ${tab} did not activate`);assert.equal(result.page,expected);
+            assert.match(result.count,/^(?:--|\d+ 項)$/);if(tab!=='calendar')assert.equal(result.count,`${result.expectedCount} 項`);
+            assert.ok(result.maxScroll>=150);assert.deepEqual(result.bad,[]);
+        }
+        await command('Runtime.evaluate',{returnByValue:true,expression:`document.querySelector('#fictional-native-header-spacer').remove()`});
+        return prepared.result.value;
+    }
     try {
         await command('Page.enable');
         const setup=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>{
@@ -438,6 +495,55 @@ async function nativePopupProbe(context,worker,regularPage,id) {
         assert.ok(!setup.exceptionDetails);const p=setup.result.value;
         assert.equal(p.indicator,'true');assert.ok(p.width>=240&&p.width<=800&&p.height>=200&&p.height<=600);
         assert.ok(p.htmlWidth<=p.width+1);
+        // Check actual, visible popup behaviour, not merely a title attribute:
+        // both header rows stay fixed and the custom version tooltip opens on
+        // a genuine CDP mouse hover, then closes when the pointer moves away.
+        const headerProbe=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {
+            const spacer=document.createElement('div');spacer.style.height='1500px';document.body.append(spacer);
+            const title=document.querySelector('#brand-title'),sync=document.querySelector('#sync-info-button'),refresh=document.querySelector('#refresh');
+            const bad=[];let baseline=null,maxScroll=0;
+            for(let y=0;y<=180;y+=5){document.body.scrollTop=y;maxScroll=Math.max(maxScroll,document.body.scrollTop);
+                const nodes=[title,sync,refresh],boxes=nodes.map(node=>node.getBoundingClientRect());
+                if(!baseline)baseline=boxes.map(r=>r.top);
+                nodes.forEach((node,i)=>{const r=boxes[i],hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+                    if(!hit||!node.contains(hit)||Math.abs(r.top-baseline[i])>1)bad.push({y,id:node.id});});
+                if(boxes[1].top<boxes[0].bottom-1)bad.push({y,issue:'sync not below title'});
+            }
+            document.body.scrollTop=0;spacer.remove();const r=title.getBoundingClientRect();
+            return {maxScroll,bad,x:r.left+r.width/2,y:r.top+r.height/2,hidden:document.querySelector('#brand-version-info').hidden};})()`});
+        assert.ok(!headerProbe.exceptionDetails);assert.ok(headerProbe.result.value.maxScroll>=150);
+        assert.deepEqual(headerProbe.result.value.bad,[],'title or sync controls were obscured or scrolled away');
+        assert.equal(headerProbe.result.value.hidden,true);
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:headerProbe.result.value.x,y:headerProbe.result.value.y,button:'none'});
+        const shown=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {const e=document.querySelector('#brand-version-info'),r=e.getBoundingClientRect(),s=getComputedStyle(e);
+            const brand=document.querySelector('#brand-title').getBoundingClientRect(),sync=document.querySelector('#sync-info-button').getBoundingClientRect();
+            return {hidden:e.hidden,text:e.textContent,visibility:s.visibility,width:r.width,height:r.height,position:s.position,border:s.borderTopWidth,
+                below:r.top>=brand.bottom-.1,aboveSync:sync.top>=r.bottom-.1,
+                inside:r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};})()`});
+        assert.ok(!shown.exceptionDetails);assert.deepEqual(shown.result.value,{hidden:false,text:versionName,visibility:'visible',width:shown.result.value.width,height:shown.result.value.height,
+            position:'static',border:'0px',below:true,aboveSync:true,inside:true});
+        assert.ok(shown.result.value.width>0&&shown.result.value.height>0);
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.width-3,y:p.height-3,button:'none'});
+        const hidden=await command('Runtime.evaluate',{returnByValue:true,expression:`document.querySelector('#brand-version-info').hidden`});
+        assert.equal(hidden.result.value,true);
+        const syncPoint=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {const s=document.createElement('div');
+            s.id='fictional-sync-spacer';s.style.height='1500px';document.body.append(s);document.body.scrollTop=120;
+            const r=document.querySelector('#sync-info-button').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`});
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:syncPoint.result.value.x,y:syncPoint.result.value.y,button:'none'});
+        const syncShown=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {const e=document.querySelector('#sync-details'),r=e.getBoundingClientRect();
+            return {visible:!e.hidden&&getComputedStyle(e).visibility==='visible',inside:r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};})()`});
+        assert.deepEqual(syncShown.result.value,{visible:true,inside:true});
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.width-3,y:p.height-3,button:'none'});
+        await command('Runtime.evaluate',{returnByValue:true,expression:`document.body.scrollTop=0;document.querySelector('#fictional-sync-spacer').remove()`});
+        const wide=await sweepTabs('native toolbar popup');assert.equal(wide.width,p.width);assert.equal(wide.height,p.height);
+        console.log(`PASS: every tab and sticky rows in actual toolbar popup (${wide.width}×${wide.height})`);
+        if(process.env.BETTERSMS_NATIVE_TINY==='1') {
+            assert.ok(wide.width<=400,`expected physical narrow-screen popup, got ${wide.width}×${wide.height}`);
+            return;
+        }
+        const restore=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>{
+            document.querySelector('#tab-homework').click();setTimeout(()=>resolve(true),400);})`});
+        assert.ok(!restore.exceptionDetails);
         await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x,y:p.y,button:'none'});
         await command('Input.dispatchMouseEvent',{type:'mousePressed',x:p.x,y:p.y,button:'left',clickCount:1});
         for(let i=1;i<=5;i++) await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+(p.end-p.x)*i/5,y:p.y,button:'left',buttons:1});
@@ -540,7 +646,8 @@ async function mainBrowser() {
         const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
         await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
         assert.equal(await page.locator('#hw-list .hw-card').count(),2);
-        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),false);
+        assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
         assert.equal(await page.locator('#motion-style').inputValue(),'glass');
         assert.deepEqual(await page.locator('#motion-style option').evaluateAll(options=>options.map(o=>o.value)),['glass','slide','fade','off']);
         const lens=await page.evaluate(()=>{const p=document.querySelector('#liquid-glass-indicator'),m=document.querySelector('#liquid-glass-map');
@@ -551,14 +658,14 @@ async function mainBrowser() {
         const optical=await opticalProbe(page);
         console.log(`PASS: real capsule edge refraction on synthetic checkerboard (edge ${optical.edge.toFixed(2)}, center ${optical.center.toFixed(2)})`);
         await nativePopupProbe(context,worker,page,id);
-        console.log('PASS: real toolbar action popup, native pointer drag, glass date and subject selection');
+        console.log('PASS: real toolbar popup, visible version hover, pinned title and sync, native drag, date and subject selection');
         await clickTab(page,'homework');await dragTab(page,'homework','analysis');
         await dragTab(page,'analysis','calendar');await dragTab(page,'calendar','homework');
         console.log('PASS: liquid tab capsule follows pointer, stretches, snaps both directions and remains clickable');
         await dragContent(page,'left');await page.locator('#tab-reminders[aria-selected="true"]').waitFor();
         await touchSwipe(page,'right');await page.locator('#tab-homework[aria-selected="true"]').waitFor();
         await preserveTextSelection(page);await nestedScroller(page);
-        const cb=page.locator('#hw-list .hw-checkbox').first();assert.equal(await cb.isChecked(),true);await cb.click();assert.equal(await cb.isChecked(),false);
+        const cb=page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox');assert.equal(await cb.isChecked(),true);await cb.click();assert.equal(await cb.isChecked(),false);
         await cb.click();assert.equal(await cb.isChecked(),true);
         console.log('PASS: mouse/touch content swipes, nested horizontal scrolling and completion controls');
         await clickTab(page,'homework');const surface=await installSwipeSurface(page);
@@ -590,7 +697,7 @@ async function mainBrowser() {
             assert.ok(result);assert.equal(result.duration,duration);
             assert.match(result.frames[0].transform,style==='fade'?/translateY/:/translateX/);
         }
-        await settings(page);await page.locator('#motion-style').selectOption('glass');
+        await settings(page);await selectMotionStyle(page,'glass');
         const preview=await page.evaluate(()=>{document.querySelector('#motion-preview-button').click();const a=document.querySelector('#motion-preview-card').getAnimations().find(a=>a.id==='better-sms-motion-preview');
             return a?{frames:a.effect.getKeyframes().length,duration:a.effect.getTiming().duration}:null;});
         assert.equal(preview.frames,3);assert.equal(preview.duration,320);await closeSettings(page);
@@ -618,7 +725,7 @@ async function mainBrowser() {
         console.log('PASS: existing slide/fade/off, speed, preview, reduced motion, menu and saved completion');
     } finally {await close(context);}
 }
-async function upgradeBrowser(oldExtension,index,style) {
+async function upgradeBrowser(oldExtension,index,style,lowPerformance) {
     const destination=path.join(scratch,`upgrade-${index}`);
     fs.cpSync(oldExtension,destination,{recursive:true,filter:file=>!file.split(path.sep).includes('node_modules')});
     const oldVersion=JSON.parse(fs.readFileSync(path.join(destination,'manifest.json'),'utf8')).version;
@@ -633,10 +740,13 @@ async function upgradeBrowser(oldExtension,index,style) {
             viewMode:'stacked',theme:'dark',activeTab:'homework'};
         if(style){oldState.motionStyle=style;oldState.motionSpeed=style==='fade'?'fast':'slow';}
         else {delete oldState.motionStyle;delete oldState.motionSpeed;}
-        await page.evaluate(({oldState,completedId})=>chrome.storage.local.set({savedState:oldState,
-            completedHomeworkMap:{[completedId]:true},betterSmsTutorialV1:'done'}),{oldState,completedId});
+        if(typeof lowPerformance==='boolean')oldState.lowPerformance=lowPerformance;
+        await page.evaluate(({oldState,completedId,completedReminderId})=>chrome.storage.local.set({savedState:oldState,
+            completedHomeworkMap:{[completedId]:true,[completedReminderId]:true},betterSmsTutorialV1:'done'}),{oldState,completedId,completedReminderId});
         await page.reload();await synced(page);
-        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        if(['1.17.0','1.17.1','1.18.0'].includes(oldVersion))assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
+        else assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await page.locator('#reminder-list .hw-checkbox').first().isChecked(),true);
         const before=await stored(page);
         for(const key of ['mathGroup','x1','x2','x3']) assert.equal(before.savedState[key],oldState[key]);
         await page.close();
@@ -658,10 +768,14 @@ async function upgradeBrowser(oldExtension,index,style) {
             assert.equal(await next.locator(`#${id}-glass-trigger`).textContent(),
                 await next.locator(`#${id}`).evaluate(el=>el.options[el.selectedIndex].label));
         }
-        assert.equal(await next.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await next.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
+        assert.equal(await next.locator('#reminder-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await next.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.completion-badge').isVisible(),true);
+        assert.equal(await next.locator('#reminder-list .completion-badge').first().isVisible(),true);
         const savedStyle=before.savedState?.motionStyle;
         assert.equal(await next.locator('#motion-style').inputValue(),savedStyle==='book'?'glass':savedStyle||'slide');
         assert.equal(await next.locator('#motion-speed').inputValue(),{slow:'0',normal:'1',fast:'2'}[before.savedState?.motionSpeed||'normal']);
+        assert.equal(await next.locator('#low-performance').isChecked(),before.savedState?.lowPerformance===true);
         assert.equal(await next.locator('#custom-date').inputValue(),fixedDate);
         assert.match(await next.locator('#custom-date-picker-trigger').textContent(),/2026年10月29日/);
         await next.locator('#date-accordion > summary').click();
@@ -670,7 +784,7 @@ async function upgradeBrowser(oldExtension,index,style) {
         const afterPicker=await stored(next);
         for(const key of Object.keys(before.savedState||{})) assert.deepEqual(afterPicker.savedState[key],before.savedState[key],`date picker changed ${key}`);
         assert.deepEqual(afterPicker.completedHomeworkMap,before.completedHomeworkMap);
-        console.log(`PASS: same-ID update ${oldVersion} → ${version}, ${style||'legacy default'}, settings and completion retained`);
+        console.log(`PASS: same-ID update ${oldVersion} → ${version}, ${style||'legacy default'}${typeof lowPerformance==='boolean'?`, low performance ${lowPerformance}`:''}, settings and completion retained`);
     }finally{await close(context);}
 }
 async function subjectAndCardsProbe(viewport={width:800,height:600}) {
@@ -692,7 +806,7 @@ async function subjectAndCardsProbe(viewport={width:800,height:600}) {
         await clickTab(page,'homework');
         const cards=page.locator('#hw-list .hw-card');await cards.first().waitFor({state:'visible'});
         assert.equal(await cards.count(),2);
-        const finished=cards.first(),unfinished=cards.nth(1);
+        const finished=cards.filter({hasText:fictionalName}),unfinished=page.locator('#hw-list .hw-card:not(.completed)');
         assert.equal(await finished.locator('.hw-checkbox').isChecked(),true);
         const completeStyle=await finished.evaluate(el=>({opacity:getComputedStyle(el).opacity,
             content:getComputedStyle(el.querySelector('.content')).textDecorationLine,
@@ -743,7 +857,7 @@ async function subjectAndCardsProbe(viewport={width:800,height:600}) {
         await math.click();await page.keyboard.press('End');await page.keyboard.press('Escape');
         assert.equal(await page.locator('#profile-math').inputValue(),'Gp1');assert.equal(await profile.isVisible(),true);
         assert.equal(await page.evaluate(()=>document.activeElement.id),'profile-math-glass-trigger');
-        await math.click();await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
+        await math.click();await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
         // Immediate reversals must not leave a stale closing animation hiding
         // the newly opened picker or change any of the selected values.
         await page.evaluate(()=>{
@@ -758,11 +872,11 @@ async function subjectAndCardsProbe(viewport={width:800,height:600}) {
         await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});
         for(const key of ['x1','x2','x3']){
             const trigger=page.locator(`#profile-${key}-glass-trigger`);await trigger.click();
-            await page.locator('#better-sms-subject-options [data-index="1"]').click();
+            await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="1"]').click();
             await page.waitForFunction(key=>new Promise(resolve=>chrome.storage.local.get('savedState',data=>resolve(
                 data.savedState?.[key]===document.querySelector(`#profile-${key}`).value))),key);
             assert.equal(await page.locator(`#profile-${key}`).evaluate(el=>el.selectedIndex),1);
-            await trigger.click();await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{[key]:'ALL'});
+            await trigger.click();await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{[key]:'ALL'});
         }
         const trigger=page.locator('#profile-x1-glass-trigger');await trigger.click();await popup.waitFor({state:'visible'});
         await page.waitForTimeout(450);
@@ -788,7 +902,7 @@ async function subjectAndCardsProbe(viewport={width:800,height:600}) {
         assert.equal(reduced,false);await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await summary.click();
         await page.emulateMedia({reducedMotion:'no-preference'});
         await settings(page);await page.locator('input[name="theme"][value="dark"]').check();await closeSettings(page);
-        await clickTab(page,'homework');const darkCard=page.locator('#hw-list .hw-card').first();
+        await clickTab(page,'homework');const darkCard=page.locator('#hw-list .hw-card.completed');
         if(screens)await darkCard.screenshot({path:path.join(screens,'fictional-card-completed-dark.png')});
         await summary.scrollIntoViewIfNeeded();await summary.click();await trigger.click();await popup.waitFor({state:'visible'});await page.waitForTimeout(220);
         if(screens)await popup.screenshot({path:path.join(screens,'fictional-subject-options-dark.png')});
@@ -833,7 +947,7 @@ async function subjectFilteringProbe() {
         const summary=page.locator('#profile-accordion > summary');await summary.scrollIntoViewIfNeeded();await summary.click();
         const trigger=page.locator('#profile-math-glass-trigger');
         async function choose(index,value) {
-            await trigger.click();await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
+            await trigger.click();await pauseSubjectMenu(page);await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
             await waitSaved(page,{mathGroup:value});
         }
         assert.match(await homework.textContent(),/Gp1 fictional/);assert.match(await homework.textContent(),/Gp2 fictional/);
@@ -869,8 +983,17 @@ async function subjectTinyProbe() {
         console.log('PASS: 240×240 subject picker, scrolling and keyboard selection');
     }finally{await close(context);}
 }
+async function nativeOnly() {
+    const context=await launch(source,process.env.BETTERSMS_NATIVE_TINY==='1'?{width:240,height:240}:{width:800,height:600});
+    try {
+        const worker=await workerFor(context),id=new URL(worker.url()).host;await seedWorker(worker);
+        const page=await context.newPage();await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
+        await nativePopupProbe(context,worker,page,id);
+    } finally {await close(context);}
+}
 (async()=>{
     try{
+        if (process.env.BETTERSMS_NATIVE_ONLY === '1') { await nativeOnly(); return; }
         if (process.env.BETTERSMS_FILTER_ONLY === '1') { await subjectFilteringProbe(); return; }
         if (process.env.BETTERSMS_SUBJECT_TINY === '1') { await subjectTinyProbe(); return; }
         if (process.env.BETTERSMS_SUBJECT_ONLY === '1') { await subjectAndCardsProbe(); return; }
@@ -881,9 +1004,9 @@ async function subjectTinyProbe() {
         let index=0;
         for(const old of oldExtensions){
             const v=JSON.parse(fs.readFileSync(path.join(old,'manifest.json'),'utf8')).version;
-            const cases=['1.14.0','1.15.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
+            const cases=['1.14.0','1.15.0','1.16.0','1.16.1','1.17.0','1.17.1','1.18.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
                 ['1.13.0','1.13.1'].includes(v)?['book']:[null];
-            for(const style of cases)await upgradeBrowser(old,++index,style);
+            for(const style of cases)for(const low of ['1.17.0','1.17.1','1.18.0'].includes(v)?[false,true]:[undefined])await upgradeBrowser(old,++index,style,low);
         }
         console.log(`ALL CHROMIUM CHECKS PASSED (${index} same-ID updates)`);
     }finally{fs.rmSync(scratch,{recursive:true,force:true});}

@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(root, 'subject-picker.js'), 'utf8');
 
 function markup() {
     const rows = [
-        ['profile-math','分組'], ['profile-x1','欄位一'], ['profile-x2','欄位二'], ['profile-x3','欄位三']
+        ['profile-math','分組'], ['profile-x1','欄位一'], ['profile-x2','欄位二'], ['profile-x3','欄位三'], ['motion-style','分頁效果']
     ];
     return `<!doctype html><html><body>${rows.map(([id,label]) => `<div class="profile-field"><label for="${id}">${label}</label><select id="${id}">
         <option value="all">全部</option><option value="fiction-a">虛構選項甲</option><option value="skip" disabled>不可選</option>
@@ -45,7 +45,7 @@ function key(w,target,name,extra={}) {
 }
 
 test('enhancement preserves all native option values and restores fields and labels on destroy', () => {
-    const app=setup(),{d,picker}=app, ids=['profile-math','profile-x1','profile-x2','profile-x3'];
+    const app=setup(),{d,picker}=app, ids=['profile-math','profile-x1','profile-x2','profile-x3','motion-style'];
     for(const id of ids) {
         const select=d.getElementById(id),trigger=d.getElementById(`${id}-glass-trigger`);
         assert.equal(select.hidden,true);assert.equal(trigger.getAttribute('role'),'combobox');
@@ -126,7 +126,7 @@ test('a partial enhancement failure restores every native select and label', () 
     const dom=new JSDOM(markup(),{runScripts:'outside-only'}),w=dom.window,d=w.document;w.eval(source);
     d.querySelector('#profile-x1').insertAdjacentElement=()=>{throw new Error('simulated unavailable enhancement');};
     assert.throws(()=>w.BetterSMSSubjectPicker.create(),/simulated/);
-    for(const id of ['profile-math','profile-x1','profile-x2','profile-x3']) {
+    for(const id of ['profile-math','profile-x1','profile-x2','profile-x3','motion-style']) {
         assert.equal(d.getElementById(id).hidden,false);assert.ok(d.querySelector(`label[for="${id}"]`));
         assert.equal(d.getElementById(`${id}-glass-trigger`),null);
     }

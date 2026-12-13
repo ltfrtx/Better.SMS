@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9f7">
+  <meta name="description" content="Better.SMS 把 SMS 的功課與提醒整理成清晰的瀏覽器介面，讓你按選科和日期查看，從容規劃每一天。">
+  <title>Better.SMS｜讓功課清晰一點</title>
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true">
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="15" rx="3"/><path d="M7.5 3.5v4M16.5 3.5v4M3.5 10h17M8 14h2M14 14h2M8 17h2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M12 3.5v8.5h8.5A8.5 8.5 0 1 1 12 3.5Z"/><path d="M15.5 3.5a8.5 8.5 0 0 1 5 5h-5z"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5c.7 4.7 2.8 6.8 7.5 7.5-4.7.7-6.8 2.8-7.5 7.5C11.3 13.8 9.2 11.7 4.5 11 9.2 10.3 11.3 8.2 12 3.5Z"/><path d="M19 16v4M17 18h4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v2"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2-6-2.5m12 5v-3.4a3 3 0 0 0-.9-2.3c3-.3 6.1-1.5 6.1-6.6a5.1 5.1 0 0 0-1.4-3.6 4.7 4.7 0 0 0-.1-3.6s-1.1-.4-3.7 1.4a12.7 12.7 0 0 0-6.8 0C5.6 1.6 4.5 2 4.5 2a4.7 4.7 0 0 0-.1 3.6A5.1 5.1 0 0 0 3 9.2c0 5.1 3.1 6.3 6.1 6.6a3 3 0 0 0-.9 2.3v3.4"/></symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">跳至主要內容</a>
+  <header class="site-header">
+    <div class="container nav-wrap">
+      <a class="brand" href="#top" aria-label="Better.SMS 首頁"><img src="assets/icon.png" width="34" height="34" alt=""><span>Better<span class="brand-dot">.</span>SMS</span></a>
+      <nav class="desktop-nav" aria-label="主要導覽">
+        <a href="#features">功能介紹</a><a href="#install">安裝方式</a><a href="#faq">常見問題</a>
+      </nav>
+      <a class="nav-cta" href="https://github.com/ltfrtx/Better.SMS/releases/latest" target="_blank" rel="noopener noreferrer">前往下載 <svg class="icon"><use href="#i-up-right"/></svg></a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="container hero-layout">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> 為更有條理的每一天而設</div>
+          <h1>功課很多，<br><span>頭緒可以很清晰。</span></h1>
+          <p class="hero-description">把 SMS 的功課和提醒，整理成你喜歡的樣子。<br class="desktop-break">少一點尋找，多一點時間留給自己。</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="https://github.com/ltfrtx/Better.SMS/releases/latest" target="_blank" rel="noopener noreferrer">下載 Better.SMS <svg class="icon"><use href="#i-arrow"/></svg></a>
+            <a class="text-link" href="#features">先了解一下 <span>↓</span></a>
+          </div>
+          <div class="hero-meta"><span class="browser-mark" aria-hidden="true"><span></span></span><span>適用於桌面版 Chrome／Chromium</span><span class="meta-divider"></span><span>開源專案</span></div>
+        </div>
+
+        <div class="hero-visual" aria-label="Better.SMS 介面示意，資料均為虛構">
+          <div class="visual-grid" aria-hidden="true"></div>
+          <div class="orbit orbit-one" aria-hidden="true"></div><div class="orbit orbit-two" aria-hidden="true"></div>
+          <div class="float-label float-top"><span class="float-check"><svg class="icon"><use href="#i-check"/></svg></span><span><b>每天更有條理</b><small>一步一步，慢慢完成</small></span></div>
+          <div class="app-window">
+            <div class="app-topbar"><div class="app-brand"><img src="assets/icon.png" width="25" height="25" alt=""><b>Better.SMS</b></div><div class="app-top-actions"><span class="app-status"><span></span> 介面示意</span><span class="app-settings" aria-hidden="true">⋯</span></div></div>
+            <div class="app-body">
+              <div class="app-greeting"><div><span class="app-overline">YOUR STUDY SPACE</span><h2>今天也一起加油 <span>✳</span></h2><p>把要做的事，一件一件整理好。</p></div><div class="app-date"><svg class="icon"><use href="#i-calendar"/></svg></div></div>
+              <div class="app-tabs" role="tablist" aria-label="介面示意切換"><button type="button" class="demo-tab is-active" role="tab" aria-selected="true" aria-controls="demo-homework" id="tab-homework" data-tab="homework">功課</button><button type="button" class="demo-tab" role="tab" aria-selected="false" aria-controls="demo-reminders" id="tab-reminders" data-tab="reminders" tabindex="-1">提醒</button><span class="app-tab-ghost" aria-hidden="true">時間分析</span></div>
+              <div class="app-filter"><span><svg class="icon"><use href="#i-calendar"/></svg> 全部已載入 <svg class="icon chevron"><use href="#i-chevron"/></svg></span><span class="app-filter-right">篩選 <svg class="icon"><use href="#i-grid"/></svg></span></div>
+              <div class="demo-panel" id="demo-homework" role="tabpanel" aria-labelledby="tab-homework">
+                <div class="list-heading"><span>待完成的功課</span><span class="count-badge" data-count-for="demo-homework">2 項</span></div>
+                <label class="task-card"><input type="checkbox" class="task-check"><span class="custom-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span><span class="task-main"><span class="task-subject">Mathematics <i>數學</i></span><span class="task-title">完成練習題及整理筆記</span><span class="task-foot">預計 30 分鐘 <span>·</span> 示例功課</span></span><span class="task-day">週一</span></label>
+                <label class="task-card"><input type="checkbox" class="task-check"><span class="custom-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span><span class="task-main"><span class="task-subject">English <i>英文</i></span><span class="task-title">閱讀文章並完成工作紙</span><span class="task-foot">預計 20 分鐘 <span>·</span> 示例功課</span></span><span class="task-day">週二</span></label>
+              </div>
+              <div class="demo-panel" id="demo-reminders" role="tabpanel" aria-labelledby="tab-reminders" hidden>
+                <div class="list-heading"><span>待完成的提醒</span><span class="count-badge" data-count-for="demo-reminders">2 項</span></div>
+                <label class="task-card"><input type="checkbox" class="task-check"><span class="custom-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span><span class="task-main"><span class="task-subject">Chinese <i>中文</i></span><span class="task-title">帶備課堂所需材料</span><span class="task-foot">示例提醒</span></span><span class="task-day">週一</span></label>
+                <label class="task-card"><input type="checkbox" class="task-check"><span class="custom-check" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span><span class="task-main"><span class="task-subject">STEAM <i>專題</i></span><span class="task-title">準備小組討論</span><span class="task-foot">示例提醒</span></span><span class="task-day">週三</span></label>
+              </div>
+              <div class="demo-caption"><span>☝ 試試勾選或切換頁籤</span><span>畫面與資料僅供示意</span></div>
+            </div>
+          </div>
+          <div class="float-label float-bottom"><span class="float-calendar"><svg class="icon"><use href="#i-spark"/></svg></span><span><b>清楚看見進度</b><small>讓安排變得更簡單</small></span></div>
+        </div>
+      </div>
+      <div class="container hero-bottom"><span>BETTER DAYS, ONE TASK AT A TIME.</span><a href="#features">向下探索 <span>↓</span></a></div>
+    </section>
+
+    <section class="intro-strip" aria-label="產品介紹"><div class="container intro-strip-inner"><div class="strip-title"><span class="strip-icon"><svg class="icon"><use href="#i-spark"/></svg></span><span>小小的改變，<br><strong>讓每一天更從容。</strong></span></div><p>Better.SMS 是為東華三院李嘉誠中學學生而設的瀏覽器擴充功能，讓原本散落的功課與提醒，更容易查看。</p></div></section>
+
+    <section class="section features-section" id="features">
+      <div class="container">
+        <div class="section-heading"><div><span class="section-kicker"><span>01</span> DESIGNED FOR YOUR DAY</span><h2>你需要的，<br>剛好都在這裡<span class="blue-dot">。</span></h2></div><p>不用改變使用 SMS 的方式，<br>只把日常需要的資訊整理得更清楚。</p></div>
+        <div class="feature-grid">
+          <article class="feature-card feature-wide"><div class="feature-content"><div class="feature-icon icon-blue"><svg class="icon"><use href="#i-grid"/></svg></div><span class="feature-index">01 / ORGANISE</span><h3>功課、提醒<br>各有自己的位置。</h3><p>分開查看功課與提醒，按日期篩選；完成一項，就勾選一項。</p></div><div class="mini-list" aria-hidden="true"><div class="mini-list-header"><span>今天的清單</span><span>✓</span></div><div class="mini-list-row"><span class="mini-check done">✓</span><span><b>整理課堂筆記</b><small>Mathematics</small></span><i>完成</i></div><div class="mini-list-row"><span class="mini-check"></span><span><b>完成閱讀練習</b><small>English</small></span><i>待完成</i></div></div></article>
+          <article class="feature-card feature-select"><div class="feature-icon icon-lilac"><svg class="icon"><use href="#i-spark"/></svg></div><span class="feature-index">02 / PERSONALISE</span><h3>只看與你相關的。</h3><p>設定 Math Group 和 X1、X2、X3，讓畫面更貼近你的選科。</p><div class="subject-chips" aria-hidden="true"><span>Math Group <b>⌄</b></span><span>X1 <b>⌄</b></span><span>X2 <b>⌄</b></span><span>X3 <b>⌄</b></span></div></article>
+          <article class="feature-card feature-time"><div class="feature-icon icon-peach"><svg class="icon"><use href="#i-chart"/></svg></div><span class="feature-index">03 / PLAN</span><h3>時間，一目了然。</h3><p>用時間分析看看尚未完成的功課，讓安排更有預算。</p><div class="mini-chart" aria-hidden="true"><div class="chart-ring"><span>TIME<br><b>分析</b></span></div><div class="chart-lines"><i></i><i></i><i></i></div></div><small class="feature-footnote">僅按已知時間估算，結果只供參考。</small></article>
+          <article class="feature-card feature-calendar"><div class="feature-icon icon-mint"><svg class="icon"><use href="#i-calendar"/></svg></div><span class="feature-index">04 / LOOK AHEAD</span><h3>往後看看，也安心。</h3><p>月曆集中查看小測及留堂資訊，按月份掌握接下來的安排。</p><div class="mini-calendar" aria-hidden="true"><div><b>月曆</b><span>‹ &nbsp; ›</span></div><div class="calendar-grid"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><i>1</i><i>2</i><i class="calendar-active">3</i><i>4</i><i>5</i><i>8</i><i>9</i><i>10</i><i class="calendar-ring">11</i><i>12</i></div></div></article>
+        </div>
+        <p class="feature-note">介面示意內容均為虛構。月曆仍在適配；真實 SMS 同步及非空留堂紀錄尚未完成實際驗證，請以 SMS 原頁為準。</p>
+      </div>
+    </section>
+
+    <section class="section install-section" id="install">
+      <div class="container install-layout"><div class="install-intro"><span class="section-kicker"><span>02</span> GETTING STARTED</span><h2>準備好了嗎？<br><span>幾步就能開始。</span></h2><p>Better.SMS 透過 GitHub 發布。下載最新版本後，按照以下步驟在電腦安裝。</p><a class="button button-light" href="https://github.com/ltfrtx/Better.SMS/releases/latest" target="_blank" rel="noopener noreferrer">前往 GitHub 下載 <svg class="icon"><use href="#i-up-right"/></svg></a><span class="install-caption">適用於桌面版 Chrome／Chromium</span></div>
+        <div class="steps"><article class="step"><span class="step-number">01</span><div><h3>下載並解壓</h3><p>在 GitHub 最新 Release 的 Assets 下載 <strong>Source code (zip)</strong>，然後解壓。</p></div></article><article class="step"><span class="step-number">02</span><div><h3>載入擴充功能</h3><p>在 Chrome 開啟 <code>chrome://extensions</code>，啟用「開發人員模式」，按「載入未封裝項目」，選擇解壓後的 <strong>extension</strong> 資料夾。</p></div></article><article class="step"><span class="step-number">03</span><div><h3>登入 SMS，開始使用</h3><p>登入並重新載入 SMS 功課頁，開啟 Better.SMS，設定你的選科。</p></div></article></div>
+      </div>
+    </section>
+
+    <section class="section faq-section" id="faq"><div class="container faq-layout"><div class="faq-intro"><span class="section-kicker"><span>03</span> GOOD TO KNOW</span><h2>有些問題，<br>先幫你解答<span class="blue-dot">。</span></h2><p>還有其他問題？<br><a href="https://github.com/ltfrtx/Better.SMS/issues" target="_blank" rel="noopener noreferrer">到 GitHub 提問 <svg class="icon"><use href="#i-up-right"/></svg></a></p></div><div class="faq-list">
+      <details><summary>Better.SMS 會要求我的 SMS 密碼嗎？<svg class="icon"><use href="#i-chevron"/></svg></summary><p>不會。擴充功能使用瀏覽器已登入的 SMS 工作階段，不要求輸入或保存 SMS 密碼。功課、提醒、完成狀態及設定保存在你的瀏覽器中。</p></details>
+      <details><summary>如何更新已安裝的版本？<svg class="icon"><use href="#i-chevron"/></svg></summary><p>先備份原有插件資料夾，再將新版 <code>extension</code> 內的檔案複製到原有資料夾並重新載入，確認使用相同 Chrome 設定檔和擴充功能 ID。資料夾備份不包含瀏覽器內的設定及完成紀錄。詳細步驟請參考 <a href="https://github.com/ltfrtx/Better.SMS/blob/main/docs/guide.md#安裝與更新" target="_blank" rel="noopener noreferrer">GitHub 說明</a>。</p></details>
+      <details><summary>手機或 iPad 可以使用嗎？<svg class="icon"><use href="#i-chevron"/></svg></summary><p>目前這個版本是桌面版 Chrome／Chromium 擴充功能。手機及 iPad 的 Hybrid 網頁與雲端同步開發已擱置，相關版本只供存檔參考。</p></details>
+      <details><summary>功課或月曆資料不正確怎麼辦？<svg class="icon"><use href="#i-chevron"/></svg></summary><p>請先確認已登入並重新載入 SMS。真實 SMS 同步及非空留堂紀錄尚未完成實際驗證；資料有疑問時，請以 SMS 原頁為準。</p></details>
+    </div></div></section>
+
+    <section class="closing-section"><div class="container"><div class="closing-card"><div class="closing-spark" aria-hidden="true">✳</div><span class="closing-kicker">A LITTLE MORE CLARITY, EVERY DAY.</span><h2>把功課整理好，<br>把時間留給生活。</h2><p>從下一個更有條理的學習日開始。</p><a class="button button-primary" href="https://github.com/ltfrtx/Better.SMS/releases/latest" target="_blank" rel="noopener noreferrer">前往 GitHub 下載 <svg class="icon"><use href="#i-arrow"/></svg></a><div class="closing-orb" aria-hidden="true"></div></div></div></section>
+  </main>
+
+  <footer class="site-footer"><div class="container footer-main"><div><a class="brand footer-brand" href="#top"><img src="assets/icon.png" width="31" height="31" alt=""><span>Better<span class="brand-dot">.</span>SMS</span></a><p>讓功課更清晰，讓每一天更有條理。</p></div><div class="footer-links"><a href="#features">功能介紹</a><a href="#install">安裝方式</a><a href="#faq">常見問題</a><a href="https://github.com/ltfrtx/Better.SMS" target="_blank" rel="noopener noreferrer">GitHub <svg class="icon"><use href="#i-up-right"/></svg></a></div></div><div class="container footer-bottom"><span>Better.SMS · 為更有條理的每一天</span><span>開源專案 · <a href="https://github.com/ltfrtx/Better.SMS/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></span></div></footer>
+</body>
+</html>

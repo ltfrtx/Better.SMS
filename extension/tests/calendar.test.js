@@ -212,3 +212,13 @@ test('calendar has no obsolete status labels and its controls remain present', (
     }
     assert.doesNotMatch(fs.readFileSync(path.join(root,'tutorial.js'),'utf8'),/月曆\s*Beta|正在適配/i);
 });
+
+test('MCED and IAE quizzes remain visible independently of group, X labels and quiz creator', () => {
+    const dom=uiWindow(), decide=dom.window.BetterSMSCalendarUI.quizDecision;
+    for(const subject of ['MCED','IAE']) for(const mathGroup of ['ALL','Gp1','Gp2','Gp6']) {
+        const result=decide({subject,title:'Gp1 M1 fictional quiz',notes:'M2',category:'Quiz · X3',author:'Added by fictional'},
+            {mathGroup,x1:'HIST',x2:'BIO',x3:'ICT'});
+        assert.equal(result.visible,true);assert.equal(result.warning,'');
+    }
+    dom.window.close();
+});

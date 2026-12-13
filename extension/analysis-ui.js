@@ -122,13 +122,11 @@
         if (!container || !container.__analysisRecords) return;
         const time = container.querySelector('#analysis-finish-time');
         const day = container.querySelector('#analysis-finish-date');
-        const note = container.querySelector('#analysis-hero-note');
-        if (!time || !day || !note) return;
+        if (!time || !day) return;
         const summary = analysis.summarize(container.__analysisRecords, now);
         const usableFinish = summary.finish && !(summary.unknownCount && summary.totalMinutes === 0);
         time.textContent = usableFinish ? clock(summary.finish) : '--:--';
         day.textContent = usableFinish ? shortDate(summary.finish) : '時間不足以估算';
-        note.textContent = `從 ${shortDate(summary.start)} ${clock(summary.start)} 開始，假設連續完成所選範圍的功課，不計休息。`;
     }
 
     function render(container, records, options = {}) {
@@ -163,9 +161,6 @@
         const day = element('span', '', '時間不足以估算');
         day.id = 'analysis-finish-date';
         timeRow.append(time, day); hero.appendChild(timeRow);
-        const note = element('div', 'analysis-hero-note');
-        note.id = 'analysis-hero-note';
-        hero.appendChild(note);
         facts.appendChild(hero);
         container.__analysisRecords = Array.isArray(records) ? records.slice() : [];
         updateClock(container, options.now || new Date());

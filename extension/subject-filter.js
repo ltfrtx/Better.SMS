@@ -46,6 +46,10 @@
 
     function isCommonSubject(value) {
         const s = normalize(value);
+        // The user confirmed these two subject codes apply to all students,
+        // independently of Math and X selections. Only match whole codes in
+        // the subject field; do not classify other, similarly named subjects.
+        if (/(?:^|[^A-Z0-9])(?:MCED|IAE)(?=$|[^A-Z0-9])/.test(s)) return true;
         if (electiveSubject(s) === 'CHIS') return false;
         return /\bSTEAM\b|科學科技工程藝術數學|科学科技工程艺术数学/.test(s) ||
             /^(?:CHINESE(?:\s+LANG(?:UAGE)?)?|CHI|中國語文|中国语文|中文|華文|华文|語文|语文)(?:\s*[-(（:]|$)/.test(s) ||

@@ -74,6 +74,12 @@
         }
         document.addEventListener('click', onClick);
         return {
+            close(details) {
+                if (!details) return;
+                const controller = controllers.get(details);
+                if (controller) controller.request(false);
+                else { details.open = false; details.dataset.uiOpen = 'false'; const summary = details.querySelector('summary'); if (summary) summary.setAttribute('aria-expanded', 'false'); }
+            },
             settle() { for (const controller of controllers.values()) controller.settle(); },
             destroy() { if (destroyed) return; destroyed = true; document.removeEventListener('click', onClick);
                 for (const controller of controllers.values()) controller.destroy(); controllers.clear(); }

@@ -1,13 +1,31 @@
-/* Glass enhancement for the existing subject selects. The original selects,
- * options, values and change handlers remain the source of truth. */
+/* Glass enhancement for existing subject and motion selects. The original
+ * selects, options, values and change handlers remain the source of truth. */
 (function attachBetterSMSSubjectPicker(root) {
     'use strict';
     const doc = root.document;
-    const IDS = ['profile-math', 'profile-x1', 'profile-x2', 'profile-x3'];
+    const IDS = ['profile-math', 'profile-x1', 'profile-x2', 'profile-x3', 'motion-style'];
+    // The selected X1/X2/X3 choices colour only their respective panel region.
+    // ALL and Math Group remain neutral. Native values are not altered.
+    const SCIENCE = new Set(['PHY', 'CHEM', 'BIO', 'ICT']);
+    const HUMANITIES = new Set(['CHIS', 'CHIST', 'HIST', 'JAP', 'GEOG']);
+    function category(value) {
+        const key = String(value || '').trim().toUpperCase();
+        if (!key || key === 'ALL') return 'none';
+        if (SCIENCE.has(key)) return 'science';
+        if (HUMANITIES.has(key)) return 'humanities';
+        return 'business';
+    }
+    function presentation(select, option) {
+        if (!select || select.id === 'motion-style' || !option) return null;
+        const value = String(option.value || '').trim().toUpperCase();
+        const group = value === 'ALL' ? 'all' : select.id === 'profile-math' ? 'math' : category(value);
+        const code = value === 'TH' ? 'THS' : value === 'CHIS' ? 'CHIST' : value;
+        return { group, code };
+    }
 
     function create() {
         const fields = new Map(), disposers = [];
-        let active = null, activeIndex = -1, generation = 0, destroyed = false;
+        let active = null, activeIndex = -1, generation = 0, destroyed = false, ambient = null;
         let typeBuffer = '', typeTimer = null;
         const panel = doc.createElement('div');
         panel.id = 'better-sms-subject-picker';
@@ -34,6 +52,18 @@
             const option = item.select.options[item.select.selectedIndex];
             const value = optionLabel(option);
             item.valueNode.textContent = value;
+            const card = presentation(item.select, option);
+            if (card) {
+                item.trigger.dataset.subjectGroup = card.group;
+                item.trigger.dataset.subjectShort = card.code;
+            } else {
+                delete item.trigger.dataset.subjectGroup;
+                delete item.trigger.dataset.subjectShort;
+            }
+            if (ambient && /^profile-x[123]$/.test(item.select.id)) {
+                const slot = ambient.querySelector(`[data-slot="${item.select.id.slice(-2)}"]`);
+                if (slot) slot.dataset.type = category(option && option.value);
+            }
             item.trigger.disabled = item.select.disabled;
             item.trigger.setAttribute('aria-label', `${labelFor(item)}，${value}`);
             item.trigger.title = value;
@@ -82,12 +112,40 @@
             if (!trigger.isConnected || !trigger.getClientRects().length) { close(false, true); return; }
             const width = Math.min(root.innerWidth || 800, doc.documentElement.clientWidth || root.innerWidth || 800);
             const height = Math.min(root.innerHeight || 600, doc.documentElement.clientHeight || root.innerHeight || 600);
-            const r = trigger.getBoundingClientRect(), p = panel.getBoundingClientRect(), gap = 7;
-            const left = Math.max(gap, Math.min(r.left, width - p.width - gap));
-            const below = height - r.bottom - gap, above = r.top - gap;
-            let top = below >= p.height || below >= above ? r.bottom + gap : r.top - p.height - gap;
-            top = Math.max(gap, Math.min(top, height - p.height - gap));
+            const rect = trigger.getBoundingClientRect(), gap = 8;
+            panel.style.maxHeight = '';
+            // The motion settings keep their existing position and appearance.
+            if (active.select.id === 'motion-style') {
+                const box = panel.getBoundingClientRect();
+                const left = Math.max(gap, Math.min(rect.left, width - box.width - gap));
+                const below = height - rect.bottom - gap, above = rect.top - gap;
+                let top = below >= box.height || below >= above ? rect.bottom + gap : rect.top - box.height - gap;
+                top = Math.max(gap, Math.min(top, height - box.height - gap));
+                panel.style.left = `${Math.round(left)}px`; panel.style.top = `${Math.round(top)}px`;
+                return;
+            }
+            const profile = doc.getElementById('profile-menu');
+            const bounds = profile && profile.getBoundingClientRect();
+            const abovePanel = bounds ? Math.max(0, bounds.top - gap * 2) : 0;
+            const belowPanel = bounds ? Math.max(0, height - bounds.bottom - gap * 2) : 0;
+            // Avoid covering the other selectors in multi-row layouts when
+            // there is enough room outside the subject panel for a useful list.
+            const keepClear = bounds && rect.bottom < bounds.bottom - 22 && Math.max(abovePanel, belowPanel) >= 112;
+            const topEdge = keepClear ? bounds.top : rect.top;
+            const bottomEdge = keepClear ? bounds.bottom : rect.bottom;
+            const below = Math.max(0, height - gap * 2 - bottomEdge);
+            const above = Math.max(0, topEdge - gap * 2);
+            const naturalHeight = Math.min(322, list.scrollHeight + 16);
+            const useAbove = below < Math.min(naturalHeight, 260) && above > below;
+            const available = useAbove ? above : below;
+            const overlap = available < 78;
+            panel.style.maxHeight = `${Math.max(50, Math.min(322, overlap ? height - gap * 2 : available))}px`;
+            const box = panel.getBoundingClientRect();
+            const left = Math.max(gap, Math.min(rect.left, width - box.width - gap));
+            const wantedTop = overlap ? gap : useAbove ? topEdge - gap - box.height : bottomEdge + gap;
+            const top = Math.max(gap, Math.min(wantedTop, height - box.height - gap));
             panel.style.left = `${Math.round(left)}px`; panel.style.top = `${Math.round(top)}px`;
+            panel.dataset.placement = useAbove && !overlap ? 'above' : 'below';
         }
         function showActive() {
             if (!active) return;
@@ -104,6 +162,7 @@
         function render() {
             if (!active) return;
             heading.textContent = labelFor(active);
+            panel.dataset.picker = active.select.id === 'motion-style' ? 'motion' : 'subjects';
             list.setAttribute('aria-label', `${labelFor(active)}選項`);
             const options = [...active.select.options], selected = active.select.selectedIndex;
             list.replaceChildren();
@@ -116,7 +175,22 @@
                 const label = doc.createElement('span'); label.className = 'glass-subject-option-label'; label.textContent = optionLabel(option);
                 const check = doc.createElement('span'); check.className = 'glass-subject-check'; check.setAttribute('aria-hidden', 'true');
                 check.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 10 3.3 3.3 7.7-7.3"></path></svg>';
-                row.append(label, check); list.append(row);
+                const card = presentation(active.select, option);
+                if (card) {
+                    row.classList.add('subject-list-option');
+                    row.dataset.subjectGroup = card.group;
+                    row.dataset.subjectShort = card.code;
+                    // The native label is the accessible name; the abbreviation
+                    // is decorative and never replaces the full Group 1–6 name.
+                    row.setAttribute('aria-label', optionLabel(option));
+                    if (card.code && card.code !== 'ALL') {
+                        const badge = doc.createElement('span'); badge.className = 'subject-option-badge';
+                        badge.setAttribute('aria-hidden', 'true'); badge.textContent = card.code;
+                        row.append(badge);
+                    }
+                }
+                row.append(label, check);
+                list.append(row);
             });
             position(); showActive();
         }
@@ -136,7 +210,7 @@
             if (destroyed || item.select.disabled) return;
             if (active && active.select === item.select) { close(); return; }
             if (active) { active.trigger.setAttribute('aria-expanded', 'false'); active.trigger.removeAttribute('aria-activedescendant'); active = null; }
-            generation += 1; cancelPanel(); active = item;
+            generation += 1; cancelPanel(); panel.classList.remove('is-interacting'); active = item;
             activeIndex = item.select.selectedIndex;
             if (isDisabled(item.select.options[activeIndex])) activeIndex = firstEnabled(0, 1);
             item.trigger.setAttribute('aria-expanded', 'true'); panel.hidden = false;
@@ -166,6 +240,7 @@
                 if (item && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); open(item); }
                 return;
             }
+            panel.classList.add('is-interacting');
             if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); return; }
             if (event.target !== active.trigger && !panel.contains(event.target)) return;
             const options = active.select.options;
@@ -174,6 +249,8 @@
             let next = -1;
             if (event.key === 'ArrowDown') next = firstEnabled(activeIndex + 1, 1);
             else if (event.key === 'ArrowUp') next = firstEnabled(activeIndex - 1, -1);
+            else if (event.key === 'ArrowRight' && active.select.id !== 'motion-style') next = firstEnabled(activeIndex + 1, 1);
+            else if (event.key === 'ArrowLeft' && active.select.id !== 'motion-style') next = firstEnabled(activeIndex - 1, -1);
             else if (event.key === 'Home') next = firstEnabled(0, 1);
             else if (event.key === 'End') next = firstEnabled(options.length - 1, -1);
             else if (event.key === 'PageDown') next = firstEnabled(Math.min(options.length - 1, activeIndex + 5), 1);
@@ -196,13 +273,29 @@
         function onFocus(event) {
             if (active && event.target !== active.trigger && !panel.contains(event.target)) close(false);
         }
-        list.addEventListener('click', onClick);
+        const pauseFloat = () => panel.classList.add('is-interacting');
+        list.addEventListener('click', onClick); panel.addEventListener('pointerdown', pauseFloat);
         doc.addEventListener('keydown', onKeydown, true); doc.addEventListener('pointerdown', onOutside, true);
         doc.addEventListener('focusin', onFocus, true); root.addEventListener('resize', position); doc.addEventListener('scroll', position, true);
-        disposers.push(() => list.removeEventListener('click', onClick), () => doc.removeEventListener('keydown', onKeydown, true),
+        disposers.push(() => list.removeEventListener('click', onClick), () => panel.removeEventListener('pointerdown', pauseFloat), () => doc.removeEventListener('keydown', onKeydown, true),
             () => doc.removeEventListener('pointerdown', onOutside, true), () => doc.removeEventListener('focusin', onFocus, true),
             () => root.removeEventListener('resize', position), () => doc.removeEventListener('scroll', position, true));
         try {
+            const profile = doc.getElementById('profile-menu');
+            if (profile) {
+                ambient = doc.createElement('div'); ambient.className = 'subject-ambient';
+                ambient.setAttribute('aria-hidden', 'true');
+                for (const name of ['x1', 'x2', 'x3']) {
+                    const segment = doc.createElement('div'); segment.className = 'subject-ambient-segment';
+                    segment.dataset.slot = name; segment.dataset.type = 'none';
+                    for (const group of ['science', 'humanities', 'business']) {
+                        const tone = doc.createElement('div'); tone.className = `subject-ambient-tone tone-${group}`;
+                        segment.append(tone);
+                    }
+                    ambient.append(segment);
+                }
+                profile.prepend(ambient); disposers.push(() => ambient && ambient.remove());
+            }
             for (const id of IDS) {
                 const select = doc.getElementById(id); if (!select) continue;
                 const trigger = doc.createElement('button');

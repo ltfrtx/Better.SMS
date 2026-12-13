@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.16.0';
+    const VERSION = '1.18.1';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -38,7 +38,7 @@
         dateFilter: 'ALL', customDate: '', fromDate: '',
         mathGroup: 'ALL', x1: 'ALL', x2: 'ALL', x3: 'ALL',
         viewMode: 'tabs', activeTab: 'homework', theme: 'light',
-        motionStyle: 'slide', motionSpeed: 'normal'
+        motionStyle: 'slide', motionSpeed: 'normal', lowPerformance: false
     };
 
     let state = { ...DEFAULT_STATE };
@@ -67,6 +67,22 @@
     let datePicker = null;
     let subjectPicker = null;
     let globalMotion = null;
+    let headerResizeObserver = null;
+
+    function trackHeaderSize() {
+        const header = document.querySelector('.header');
+        if (!header) return;
+        const update = () => {
+            const height = header.offsetHeight;
+            if (height > 0) document.documentElement.style.setProperty('--sticky-header-height', `${height}px`);
+        };
+        update();
+        if (typeof ResizeObserver === 'function') {
+            headerResizeObserver = new ResizeObserver(update);
+            headerResizeObserver.observe(header);
+        }
+        window.addEventListener('resize', update);
+    }
 
     function normalizeState(input) {
         const value = { ...DEFAULT_STATE, ...(input || {}) };
@@ -90,6 +106,7 @@
         if (value.motionStyle === 'book') value.motionStyle = 'glass'; // Retired effect; preserve speed and other settings.
         if (!['glass', 'slide', 'fade', 'off'].includes(value.motionStyle)) value.motionStyle = 'slide';
         if (!['fast', 'normal', 'slow'].includes(value.motionSpeed)) value.motionSpeed = 'normal';
+        value.lowPerformance = value.lowPerformance === true;
         return value;
     }
 
@@ -175,14 +192,32 @@
         if (!records.length) {
             const empty = document.createElement('div');
             empty.className = 'empty';
-            empty.textContent = cacheUsable
-                ? `沒有符合條件的${kind === 'homework' ? '功課' : '提醒'}。`
-                : '尚未成功載入資料，請登入 SMS 並重新整理。';
+            if (kind === 'reminders' && cacheUsable) {
+                const range = DATE.getFilterRange(state.dateFilter, new Date(), state.customDate);
+                const missing = sourceStartDate && range && range.start && DATE.toDateKey(range.start) < sourceStartDate;
+                if (missing) empty.textContent = '所選日期尚未完整載入，請稍候或重新整理。';
+                else if (isFetching) empty.textContent = '正在同步，上次資料中沒有符合條件的提醒。';
+                else if (lastSyncError) empty.textContent = '同步未成功，上次資料中沒有符合條件的提醒。';
+                else if (isSynced) {
+                    empty.classList.add('reminder-empty-success');
+                    // Decorative local SVG: only show a success mark after a
+                    // successful sync, never for unknown or stale results.
+                    empty.innerHTML = '<svg class="empty-reminder-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="currentColor" opacity=".12"></circle><circle cx="32" cy="32" r="21" stroke="currentColor" stroke-width="2.5"></circle><path d="m22 32 7 7 14-15" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>目前沒有符合條件的提醒。</span>';
+                } else empty.textContent = '目前快取中沒有符合條件的提醒。';
+            } else {
+                empty.textContent = cacheUsable
+                    ? `沒有符合條件的${kind === 'homework' ? '功課' : '提醒'}。`
+                    : '尚未成功載入資料，請登入 SMS 並重新整理。';
+            }
             container.appendChild(empty);
             return;
         }
-        records.forEach(({ item, warning }) => {
-            const id = uniqueId(item, kind);
+        const rows = records.map(({ item, warning }, originalIndex) => ({ item, warning, originalIndex,
+            id: uniqueId(item, kind) }));
+        if (kind === 'homework') rows.sort((a, b) => Number(Boolean(completed[a.id])) - Number(Boolean(completed[b.id])) ||
+            a.originalIndex - b.originalIndex);
+        const rendered = [];
+        rows.forEach(({ item, warning, originalIndex, id }) => {
             const done = Boolean(completed[id]);
             const card = document.createElement('div');
             card.className = `hw-card${done ? ' completed' : ''}`;
@@ -192,6 +227,7 @@
                         <input type="checkbox" class="hw-checkbox" ${done ? 'checked' : ''}>
                         <span class="subject">${escapeHtml(item.subject)}</span>
                     </label>
+                    <span class="completion-badge" ${done ? '' : 'hidden'}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 10 4 4 8-8"></path></svg>已完成</span>
                     <span class="date-badge"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.3"></rect><path d="M6.5 2.8v3.3M13.5 2.8v3.3M3 8.3h14"></path></svg><span>${escapeHtml(item.date)}</span></span>
                 </div>
                 <div class="content">${escapeHtml(item.content)}</div>
@@ -199,14 +235,95 @@
                 <div class="footer"><span class="card-meta"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg><span>${escapeHtml(item.time || '未指定時間')}</span></span><span class="card-meta card-teacher"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="6.5" r="3"></circle><path d="M4.3 16.5c.4-3.1 2.4-4.8 5.7-4.8s5.3 1.7 5.7 4.8"></path></svg><span>老師：${escapeHtml(item.teacher || '無')}</span></span></div>`;
             const checkbox = card.querySelector('.hw-checkbox');
             checkbox.setAttribute('aria-label', `標記${kind === 'homework' ? '功課' : '提醒'}完成：${item.subject || ''} ${item.date || ''}`);
+            rendered.push({ id, originalIndex, card, checkbox });
             checkbox.addEventListener('change', () => {
+                const motion = globalThis.BetterSMSMotion;
+                let positions = null;
+                if (kind === 'homework' && motion && motion.validStyle(state.motionStyle) !== 'off' && !motion.reducedMotion()) {
+                    positions = new Map();
+                    // Read all current visual positions before cancelling an interrupted
+                    // move, so a rapid second click continues from where it is now.
+                    for (const row of rendered) {
+                        const rect = row.card.getBoundingClientRect();
+                        positions.set(row.card, { left:rect.left, top:rect.top, right:rect.right, bottom:rect.bottom });
+                    }
+                    for (const row of rendered) motion.cancel(row.card, 'better-sms-ui-homework-reorder');
+                }
                 if (checkbox.checked) completed[id] = true; else delete completed[id];
-                card.classList.toggle('completed', checkbox.checked);
+                // The legacy ID can be shared by identical records; keep every
+                // visible copy in sync with its one stored completion value.
+                for (const row of rendered) if (row.id === id) {
+                    row.checkbox.checked = checkbox.checked;
+                    row.card.classList.toggle('completed', checkbox.checked);
+                    row.card.querySelector('.completion-badge').hidden = !checkbox.checked;
+                }
+                if (kind === 'homework') {
+                    const focused = container.contains(document.activeElement) ? document.activeElement : null;
+                    const scrollTop = document.body.scrollTop;
+                    const sorted = rendered.slice().sort((a, b) => Number(Boolean(completed[a.id])) - Number(Boolean(completed[b.id])) ||
+                        a.originalIndex - b.originalIndex);
+                    // Reuse the live cards rather than rebuilding the list; keep
+                    // keyboard focus and the reader's scroll position stable.
+                    sorted.forEach((row, index) => {
+                        const current = container.children[index];
+                        if (current !== row.card) container.insertBefore(row.card, current || null);
+                    });
+                    if (focused && document.activeElement !== focused && focused.isConnected) focused.focus({ preventScroll:true });
+                    document.body.scrollTop = scrollTop;
+                    if (positions) {
+                        const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+                        const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+                        // Animate only cards which start or end near the viewport. This
+                        // avoids promoting hundreds of off-screen cards into layers.
+                        const nearViewport = rect => rect.bottom > -viewportHeight && rect.top < viewportHeight * 2 &&
+                            rect.right > -viewportWidth && rect.left < viewportWidth * 2;
+                        const moves = [];
+                        for (const row of rendered) {
+                            const first = positions.get(row.card), last = row.card.getBoundingClientRect();
+                            if (!first || (!nearViewport(first) && !nearViewport(last))) continue;
+                            const dx = first.left - last.left, dy = first.top - last.top;
+                            if (Math.abs(dx) > .5 || Math.abs(dy) > .5) moves.push({card:row.card, dx, dy});
+                        }
+                        for (const move of moves) motion.playUI(move.card, {
+                            id:'homework-reorder', frames:[
+                                { transform:`translate(${move.dx}px, ${move.dy}px)` },
+                                { transform:'translate(0px, 0px)' }
+                            ]
+                        });
+                    }
+                    $('homework-sort-status').textContent = checkbox.checked ? '已完成功課已移至列表後方。' : '功課已移回未完成區。';
+                }
                 saveCompleted();
                 renderAnalysis();
             });
             container.appendChild(card);
         });
+    }
+
+    function renderHeader(hw = visibleRecords(homework), rem = visibleRecords(reminders)) {
+        const pendingCount = hw.filter(({ item }) => !completed[uniqueId(item, 'homework')]).length;
+        let page, count, detail;
+        if (state.activeTab === 'calendar') {
+            const info = calendarUI ? calendarUI.headerSummary() : { kind:'detention', count:null };
+            page = `月曆・${info.kind === 'quiz' ? '小測' : '留堂'}`;
+            count = info.count;
+            detail = count === null ? '月曆尚未載入或資料不完整，無法確認數量' : `目前月份可辨識紀錄 ${count} 項`;
+        } else if (state.activeTab === 'analysis') {
+            page = '時間分析'; count = pendingCount; detail = `目前篩選內未完成功課 ${count} 項`;
+        } else if (state.activeTab === 'reminders') {
+            page = '提醒'; count = rem.length; detail = `目前篩選內提醒 ${count} 項`;
+        } else if (state.viewMode === 'stacked') {
+            page = '功課＋提醒'; count = hw.length + rem.length; detail = `目前篩選內功課及提醒合共 ${count} 項`;
+        } else {
+            page = '功課'; count = hw.length; detail = `目前篩選內功課 ${count} 項`;
+        }
+        const pageNode = $('breadcrumb-page'), countNode = $('total-count');
+        const countText = count === null ? '--' : `${count} 項`;
+        if (pageNode.textContent !== page) pageNode.textContent = page;
+        if (countNode.textContent !== countText) countNode.textContent = countText;
+        countNode.dataset.known = String(count !== null);
+        countNode.setAttribute('aria-label', detail);
+        $('header-breadcrumb').setAttribute('aria-label', `BetterSMS，${page}，${detail}`);
     }
 
     function renderRecords() {
@@ -218,8 +335,7 @@
         $('tab-reminders-count').textContent = String(rem.length);
         $('homework-section-count').textContent = `${hw.length} 項`;
         $('reminders-section-count').textContent = `${rem.length} 項`;
-        const pendingCount = hw.filter(({ item }) => !completed[uniqueId(item, 'homework')]).length;
-        $('total-count').textContent = state.activeTab === 'calendar' ? '月曆' : `${state.activeTab === 'analysis' ? pendingCount : state.viewMode === 'stacked' ? hw.length + rem.length : state.activeTab === 'homework' ? hw.length : rem.length} 項`;
+        renderHeader(hw, rem);
         renderLayout();
         renderAnalysis();
     }
@@ -314,7 +430,10 @@
     }
 
     function renderMotionControls() {
+        document.documentElement.dataset.lowPerformance = String(state.lowPerformance);
+        $('low-performance').checked = state.lowPerformance;
         $('motion-style').value = state.motionStyle;
+        if (subjectPicker) subjectPicker.refresh($('motion-style'));
         document.documentElement.dataset.motionStyle = state.motionStyle;
         document.documentElement.dataset.motionSpeed = state.motionSpeed;
         $('motion-preview-frame').dataset.motionStyle = state.motionStyle;
@@ -328,7 +447,8 @@
         $('motion-speed-value').textContent = MOTION_SPEED_LABELS[state.motionSpeed];
         $('motion-speed-control').classList.toggle('is-disabled', slider.disabled);
         const reduced = globalThis.BetterSMSMotion && globalThis.BetterSMSMotion.reducedMotion();
-        $('motion-status').textContent = state.motionStyle === 'off' ? '已關閉分頁、選單及新增介面動態。' :
+        $('motion-status').textContent = state.lowPerformance ? '低性能模式已開啟：動態暫停，玻璃外觀及原有設定保留。' :
+            state.motionStyle === 'off' ? '已關閉分頁、選單及新增介面動態。' :
             reduced ? '系統已設定減少動態效果。' : state.motionStyle === 'glass' ?
                 '介面動態共用速度；可拖動分頁或左右滑動內容。' : '分頁及介面動態共用速度，並跟隨系統的減少動態設定。';
     }
@@ -339,8 +459,9 @@
             style: state.motionStyle, speed: state.motionSpeed,
             direction: 1, id: 'better-sms-motion-preview'
         });
-        const labels = { glass: 'Liquid Glass', slide: '左右滑動', fade: '柔和淡入' };
-        $('motion-status').textContent = result.played ? `預覽：${labels[state.motionStyle]}。` :
+        const labels = { glass: '液態玻璃', slide: '左右滑動', fade: '柔和淡入' };
+        $('motion-status').textContent = state.lowPerformance ? '低性能模式已開啟：動態暫停，玻璃外觀及原有設定保留。' :
+            result.played ? `預覽：${labels[state.motionStyle]}。` :
             result.reason === 'off' ? '已關閉分頁、選單及新增介面動態。' :
             result.reason === 'reduced' ? '系統已設定減少動態效果。' : '這個瀏覽器未能播放預覽。';
     }
@@ -384,17 +505,22 @@
         $('source-date').textContent = cacheUsable && sourceStartDate ? `載入範圍：${sourceStartDate} 起` : '尚未載入資料';
         $('refresh').disabled = isFetching;
         if (isFetching) {
-            badge.className = 'sync-badge syncing'; badge.textContent = '🟠 同步中…';
+            badge.className = 'sync-badge syncing'; badge.textContent = '同步中…';
         } else if (lastSyncError) {
-            badge.className = 'sync-badge error'; badge.textContent = '⚠️ 抓取異常';
+            badge.className = 'sync-badge error'; badge.textContent = '同步異常';
         } else if (isSynced && cacheUsable) {
-            badge.className = 'sync-badge synced'; badge.textContent = '🟢 已同步';
+            badge.className = 'sync-badge synced'; badge.textContent = '已同步';
         } else {
-            badge.className = 'sync-badge pending'; badge.textContent = '🟠 等待 SMS 頁面';
+            badge.className = 'sync-badge pending'; badge.textContent = '等待 SMS 頁面';
         }
-        const message = uiMessage || (!isFetching && lastSyncError ? `${lastSyncError}${cacheUsable ? ' 下方顯示上次成功資料。' : ''}` : '');
+        $('sync-info-button').dataset.status = isFetching ? 'syncing' : lastSyncError ? 'error' : isSynced && cacheUsable ? 'synced' : 'pending';
+        const syncFailure = !isFetching && lastSyncError ? `${lastSyncError}${cacheUsable ? ' 下方顯示上次成功資料。' : ''}` : '';
+        // A validation/storage message must not hide an unrelated sync error.
+        const message = [uiMessage, syncFailure].filter(Boolean).join(' ');
         $('sync-message').textContent = message;
         $('sync-message').hidden = !message;
+        $('sync-detail-status').textContent = message || (isFetching ? '正在從 SMS 同步資料。' :
+            isSynced && cacheUsable ? '已同步；顯示目前載入範圍的資料。' : '尚未成功同步，請開啟 SMS 登入後刷新。');
     }
 
     function renderDeveloper() {
@@ -511,7 +637,7 @@
         const controller = requestController;
         const from = requestedFromDate();
         requestFromDate = from;
-        isFetching = true; uiMessage = ''; renderStatus(); renderAnalysis();
+        isFetching = true; uiMessage = ''; renderStatus(); renderRecords();
         let directError = null;
         let source = 'extension';
         try {
@@ -569,7 +695,16 @@
         }
     }
 
+    function closeQuickDate() {
+        const details = $('date-accordion');
+        const targetOpen = details.dataset.uiOpen == null ? details.open : details.dataset.uiOpen === 'true';
+        if (!targetOpen) return;
+        if (globalMotion) globalMotion.close(details);
+        else { details.open = false; details.dataset.uiOpen = 'false'; }
+    }
+
     function chooseTab(name, focus = false) {
+        closeQuickDate();
         if (datePicker && datePicker.isOpen()) datePicker.close(false);
         if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
         const previous = state.activeTab;
@@ -607,6 +742,11 @@
             panel.removeAttribute('aria-hidden');
         }
         function request(open) {
+            if (open) {
+                if (globalMotion) globalMotion.close($('date-accordion'));
+                else $('date-accordion').open = false;
+                if (datePicker && datePicker.isOpen()) datePicker.close(false, true);
+            }
             if (!open && subjectPicker) subjectPicker.close(false, true);
             const wasVisible = details.open;
             let from = null;
@@ -658,11 +798,27 @@
             if (!targetOpen && subjectPicker) subjectPicker.close(false, true);
             summary.setAttribute('aria-expanded', String(targetOpen));
         });
-        return settle;
+        return { settle, close:() => request(false) };
     }
 
     function bindEvents() {
-        const settleProfileMenu = bindProfileMenuMotion();
+        const profileMenu = bindProfileMenuMotion();
+        const settleProfileMenu = profileMenu.settle;
+        // These are separate entries in one toolbar. Only one floating panel
+        // is open at once, so neither obscures the other on a narrow screen.
+        $('date-accordion').querySelector('summary').addEventListener('click', () => {
+            const d = $('date-accordion');
+            const open = d.dataset.uiOpen == null ? d.open : d.dataset.uiOpen === 'true';
+            if (!open) profileMenu.close();
+        });
+        document.addEventListener('pointerdown', event => {
+            if (!$('date-accordion').contains(event.target) && !(datePicker && datePicker.contains(event.target))) closeQuickDate();
+        }, true);
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && $('date-accordion').contains(document.activeElement)) {
+                closeQuickDate(); $('date-accordion').querySelector('summary').focus({ preventScroll:true });
+            }
+        });
         const profileFields = { 'profile-math': 'mathGroup', 'profile-x1': 'x1', 'profile-x2': 'x2', 'profile-x3': 'x3' };
         Object.entries(profileFields).forEach(([id, key]) => $(id).addEventListener('change', event => {
             state[key] = event.target.value;
@@ -672,6 +828,7 @@
         document.querySelectorAll('.date-btn').forEach(button => button.addEventListener('click', () => {
             state.dateFilter = button.dataset.dateFilter; uiMessage = '';
             saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
+            if ($('date-accordion').contains(button)) closeQuickDate();
         }));
         function applyCustomDate(inputId) {
             const selected = $(inputId).value;
@@ -682,6 +839,7 @@
             }
             state.customDate = selected; state.dateFilter = 'CUSTOM'; uiMessage = '';
             saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
+            if (inputId === 'custom-date') closeQuickDate();
         }
         $('apply-custom-date').addEventListener('click', () => applyCustomDate('custom-date'));
         $('analysis-apply-custom-date').addEventListener('click', () => applyCustomDate('analysis-custom-date'));
@@ -709,6 +867,17 @@
                 chooseTab(target, true);
             });
         }
+        $('low-performance').addEventListener('change', event => {
+            state.lowPerformance = event.target.checked;
+            // Apply the flag immediately, settle live disclosures, and cancel
+            // only our own in-flight animations. Saved style/speed stay intact.
+            document.documentElement.dataset.lowPerformance = String(state.lowPerformance);
+            if (state.lowPerformance) {
+                settleProfileMenu(); if (globalMotion) globalMotion.settle();
+                if (globalThis.BetterSMSMotion) globalThis.BetterSMSMotion.cancelOwnedAnimations();
+            }
+            saveState(); renderMotionControls();
+        });
         $('motion-style').addEventListener('change', event => {
             state.motionStyle = globalThis.BetterSMSMotion.validStyle(event.target.value);
             if (state.motionStyle === 'off') {
@@ -759,6 +928,7 @@
                 $('settings-close').focus(); return;
             }
             if (datePicker && datePicker.isOpen()) datePicker.close(false);
+            if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
             if (panel.hidden) return;
             panel.setAttribute('inert', ''); panel.setAttribute('aria-hidden', 'true'); panel.dataset.closing = 'true';
             const finish = () => {
@@ -780,7 +950,8 @@
         document.addEventListener('keydown', event => { if (event.key === 'Escape' && isSettingsOpen()) showSettings(false); });
         document.addEventListener('click', event => {
             if (isSettingsOpen() && !$('settings-panel').contains(event.target) && !$('settings-button').contains(event.target) &&
-                !(datePicker && datePicker.contains(event.target))) showSettings(false, false);
+                !(datePicker && datePicker.contains(event.target)) &&
+                !(subjectPicker && subjectPicker.contains(event.target))) showSettings(false, false);
         });
         $('apply-from-date').addEventListener('click', () => {
             const date = $('fetch-from-date').value;
@@ -792,27 +963,39 @@
             state.fromDate = date; expandForCurrentFilter(); saveState(); uiMessage = '';
             renderControls(); void syncRecords();
         });
-        // Keep the original five-tap Easter egg.
-        let taps = 0, tapTimer = null, egg = false;
-        const tapTitle = () => {
-            taps += 1; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800);
-            if (taps >= 5) { taps = 0; egg = !egg; $('brand-title').textContent = egg ? 'Fuck.SMS' : 'Better.SMS'; }
-        };
-        $('brand-title').addEventListener('click', tapTitle);
-        $('brand-title').addEventListener('keydown', event => {
-            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tapTitle(); }
-        });
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
+        trackHeaderSize();
         // If enhancement is unsupported, keep the original native fields
         // and continue loading the user's settings and saved records.
         try { if (globalThis.BetterSMSDatePicker) datePicker = globalThis.BetterSMSDatePicker.create(); } catch (_error) { datePicker = null; }
         try { if (globalThis.BetterSMSSubjectPicker) subjectPicker = globalThis.BetterSMSSubjectPicker.create(); } catch (_error) { subjectPicker = null; }
         try { if (globalThis.BetterSMSGlobalMotion) globalMotion = globalThis.BetterSMSGlobalMotion.create(); } catch (_error) { globalMotion = null; }
+        try {
+            if (!globalThis.BetterSMSCompactPopover) throw new Error('Popover unavailable');
+            globalThis.BetterSMSCompactPopover.attach($('brand-title-group'), $('brand-title'), $('brand-version-info'), { transient:true });
+        } catch (_error) {
+            // CSS hover/focus fallback still exposes the version without a
+            // delayed browser-native tooltip when the enhancement is missing.
+            $('brand-version-info').hidden = false;
+            $('brand-title-group').classList.add('is-fallback');
+            $('brand-title').removeAttribute('aria-expanded');
+        }
+        try {
+            if (!globalThis.BetterSMSCompactPopover) throw new Error('Popover unavailable');
+            globalThis.BetterSMSCompactPopover.attach($('sync-info-anchor'), $('sync-info-button'), $('sync-details'));
+        } catch (_error) {
+            // CSS hover/focus keeps the existing details accessible without
+            // making a tall sticky header or disabling the keyboard trigger.
+            $('sync-details').hidden = false;
+            $('sync-info-button').removeAttribute('aria-expanded');
+            $('sync-info-button').setAttribute('aria-describedby', 'sync-details');
+            $('sync-info-anchor').classList.add('is-fallback');
+        }
         if (globalThis.BetterSMSCalendarUI) {
             calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab,
-                onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); } });
+                onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); renderHeader(); } });
             calendarUI.bind();
         }
         if (globalThis.BetterSMSGlassNavigation) {

@@ -73,10 +73,25 @@
         let controller = null;
         let pendingMotion = null;
         let dialogSequence = 0;
+        let noticePopover = null;
         const cache = new Map();
         const profile = () => options.getProfile ? options.getProfile() : {};
         const cacheKey = () => `${kind}:${month}`;
         const resultForCurrent = () => cache.get(cacheKey());
+        // Match the visible calendar and never present missing or inconsistent
+        // detention data as zero. No additional network requests are made.
+        function headerSummary() {
+            const data = resultForCurrent();
+            let count = null;
+            if (data && data.kind === kind && data.month === month) {
+                if (kind === 'quiz' && Array.isArray(data.events)) {
+                    count = data.events.filter(event => quizDecision(event, profile()).visible).length;
+                } else if (kind === 'detention' && data.incomplete === false && Number.isInteger(data.parsedTotal) && data.parsedTotal >= 0) {
+                    count = data.parsedTotal;
+                }
+            }
+            return { kind, month, count };
+        }
         function status(message, isError = false) {
             const n = $('calendar-status'); n.textContent = message; n.classList.toggle('is-error', isError);
         }
@@ -137,19 +152,38 @@
             return button;
         }
         function render(data) {
-            const body = $('calendar-content'); body.replaceChildren();
+            const body = $('calendar-content');
+            if (noticePopover) { noticePopover.destroy(); noticePopover = null; }
+            body.replaceChildren();
             if (!data) return;
             const events = data.kind === 'quiz' ? data.events.map(event => ({ event, decision: quizDecision(event, profile()) })).filter(x => x.decision.visible) : [];
             if (data.kind === 'detention' && data.summary) body.append(element('p', 'calendar-summary', data.summary));
             if (data.kind === 'detention') {
-                const notice = element('p', `calendar-det-warning${data.incomplete ? ' is-incomplete' : ''}`,
-                    data.incomplete
-                        ? '未能確認留堂紀錄完整，以下資料可能不完整；請到 SMS 原頁核對。'
-                        : '有紀錄月份的狀態及詳情尚未經真實樣本驗證，請以 SMS 原頁為準。');
-                const link = element('a', 'calendar-original-link', '開啟 SMS 留堂月曆');
-                link.href = Client.buildUrl('detention', data.month);
-                link.target = '_blank'; link.rel = 'noopener noreferrer';
-                notice.append(document.createTextNode(' '), link); body.append(notice);
+                const originalUrl = Client.buildUrl('detention', data.month);
+                function originalLink() {
+                    const link = element('a', 'calendar-original-link', '開啟 SMS 留堂月曆');
+                    link.href = originalUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+                    return link;
+                }
+                if (data.incomplete) {
+                    // Unlike the general verification caveat, an actual
+                    // incomplete result must remain conspicuous at all times.
+                    const incomplete = element('p', 'calendar-data-incomplete',
+                        '⚠ 未能確認留堂紀錄完整，以下資料可能不完整；請到 SMS 原頁核對。');
+                    incomplete.append(document.createTextNode(' '), originalLink()); body.append(incomplete);
+                }
+                const notice = element('div', 'calendar-det-warning');
+                const trigger = element('button', 'calendar-warning-trigger', '⚠ 留堂狀態未驗證');
+                trigger.type = 'button'; trigger.setAttribute('aria-controls', 'calendar-warning-details');
+                trigger.setAttribute('aria-expanded', 'true');
+                const panel = element('div', 'calendar-warning-details'); panel.id = 'calendar-warning-details';
+                panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', '留堂狀態驗證說明');
+                panel.append(element('p', '', '有紀錄月份的狀態及詳情尚未經真實樣本驗證，請以 SMS 原頁為準。'), originalLink());
+                notice.append(trigger, panel); body.append(notice);
+                try {
+                    if (!root.BetterSMSCompactPopover) throw new Error('Popover unavailable');
+                    noticePopover = root.BetterSMSCompactPopover.attach(notice, trigger, panel);
+                } catch (_error) { trigger.hidden = true; notice.classList.add('is-fallback'); }
             }
             if (data.kind === 'detention' && data.legend.length) {
                 const legend = element('div', 'calendar-legend');
@@ -257,7 +291,7 @@
         function open() { active = true; void load(); }
         function close() { active = false; ++request; if (controller) controller.abort(); loading = false; pendingMotion = null; setControls(); }
         function profileChanged() { if (active && kind === 'quiz' && resultForCurrent()) render(resultForCurrent()); }
-        return { bind, open, close, profileChanged };
+        return { bind, open, close, profileChanged, headerSummary };
     }
     root.BetterSMSCalendarUI = { create, quizDecision, gridDates, moveMonth };
 })(globalThis);

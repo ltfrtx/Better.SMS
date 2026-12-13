@@ -149,3 +149,18 @@ test('when a subject could be in more than one block but teacher is missing, do 
     assert.equal(visible(entry, { ...profile, x1: 'PHY', x2: 'BIO' }), false);
     assert.match(filter.evaluate(entry, profile).warning, /未能確認/);
 });
+
+test('MCED and IAE are shared for every Math and X selection, without introducing other aliases', () => {
+    const groups=['ALL',...Object.keys(filter.MATH)];
+    const subjects=['MCED','IAE','mced','IAE (X3)'];
+    for (const mathGroup of groups) for (const x1 of Object.keys(filter.ELECTIVES.x1))
+        for (const x2 of Object.keys(filter.ELECTIVES.x2)) for (const x3 of Object.keys(filter.ELECTIVES.x3)) {
+            const selection={mathGroup,x1,x2,x3};
+            for (const subject of subjects) {
+                const decision=filter.evaluate(item(subject,'fictional','Gp1 M1 X1 X2 X3'),selection);
+                assert.deepEqual(decision,{visible:true,warning:''},`${subject} ${mathGroup}`);
+            }
+        }
+    for (const subject of ['XMCED','MCED2','IAE3','ALIAE']) assert.equal(filter.isCommonSubject(subject),false,subject);
+    assert.equal(filter.isCommonSubject('Chinese History'),false,'other electives remain electives');
+});
