@@ -71,6 +71,12 @@ async function launch(extension, viewport={width:800,height:600}, fixtureType='d
 }
 async function close(context) {await context.close();fs.rmSync(context.__profile,{recursive:true,force:true});}
 async function workerFor(context) {return context.serviceWorkers()[0] || await context.waitForEvent('serviceworker',{timeout:15000});}
+// The menu deliberately floats until hovered; place the real pointer on it
+// before Playwright's stability check, just as a user would when selecting.
+async function pauseSubjectMenu(page) {
+    const panel=page.locator('#better-sms-subject-picker');await panel.waitFor({state:'visible'});
+    const r=await panel.boundingBox();await page.mouse.move(r.x+12,r.y+12);
+}
 async function settings(page) {
     const panel=page.locator('#settings-panel');
     if(await panel.getAttribute('data-closing')==='true') await panel.waitFor({state:'hidden'});
@@ -94,7 +100,7 @@ async function selectMotionStyle(page,style) {
         await trigger.click();
         const index=['glass','slide','fade','off'].indexOf(style);
         assert.ok(index>=0, `Unknown motion style ${style}`);
-        await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
+        await pauseSubjectMenu(page);await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
         await page.locator('#better-sms-subject-picker').waitFor({state:'hidden'});
     } else await page.locator('#motion-style').selectOption(style);
 }
@@ -243,9 +249,9 @@ async function verifyExistingFeatures(page) {
     });
     assert.deepEqual(menu,{expanded:'true',duration:520,interactive:true});
     await page.locator('#profile-math-glass-trigger').click();
-    await page.locator('#better-sms-subject-options [data-index="2"]').click();await waitSaved(page,{mathGroup:'Gp2'});
+    await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="2"]').click();await waitSaved(page,{mathGroup:'Gp2'});
     await page.locator('#profile-math-glass-trigger').click();
-    await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
+    await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
     await page.locator('#profile-accordion > summary').click();
     await page.locator('#date-accordion > summary').click();
     await page.locator('#date-accordion .date-btn[data-date-filter="TODAY"]').click();
@@ -738,7 +744,7 @@ async function upgradeBrowser(oldExtension,index,style,lowPerformance) {
         await page.evaluate(({oldState,completedId,completedReminderId})=>chrome.storage.local.set({savedState:oldState,
             completedHomeworkMap:{[completedId]:true,[completedReminderId]:true},betterSmsTutorialV1:'done'}),{oldState,completedId,completedReminderId});
         await page.reload();await synced(page);
-        if(['1.17.0','1.17.1'].includes(oldVersion))assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
+        if(['1.17.0','1.17.1','1.18.0'].includes(oldVersion))assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
         else assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
         assert.equal(await page.locator('#reminder-list .hw-checkbox').first().isChecked(),true);
         const before=await stored(page);
@@ -851,7 +857,7 @@ async function subjectAndCardsProbe(viewport={width:800,height:600}) {
         await math.click();await page.keyboard.press('End');await page.keyboard.press('Escape');
         assert.equal(await page.locator('#profile-math').inputValue(),'Gp1');assert.equal(await profile.isVisible(),true);
         assert.equal(await page.evaluate(()=>document.activeElement.id),'profile-math-glass-trigger');
-        await math.click();await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
+        await math.click();await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
         // Immediate reversals must not leave a stale closing animation hiding
         // the newly opened picker or change any of the selected values.
         await page.evaluate(()=>{
@@ -866,11 +872,11 @@ async function subjectAndCardsProbe(viewport={width:800,height:600}) {
         await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});
         for(const key of ['x1','x2','x3']){
             const trigger=page.locator(`#profile-${key}-glass-trigger`);await trigger.click();
-            await page.locator('#better-sms-subject-options [data-index="1"]').click();
+            await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="1"]').click();
             await page.waitForFunction(key=>new Promise(resolve=>chrome.storage.local.get('savedState',data=>resolve(
                 data.savedState?.[key]===document.querySelector(`#profile-${key}`).value))),key);
             assert.equal(await page.locator(`#profile-${key}`).evaluate(el=>el.selectedIndex),1);
-            await trigger.click();await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{[key]:'ALL'});
+            await trigger.click();await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{[key]:'ALL'});
         }
         const trigger=page.locator('#profile-x1-glass-trigger');await trigger.click();await popup.waitFor({state:'visible'});
         await page.waitForTimeout(450);
@@ -941,7 +947,7 @@ async function subjectFilteringProbe() {
         const summary=page.locator('#profile-accordion > summary');await summary.scrollIntoViewIfNeeded();await summary.click();
         const trigger=page.locator('#profile-math-glass-trigger');
         async function choose(index,value) {
-            await trigger.click();await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
+            await trigger.click();await pauseSubjectMenu(page);await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
             await waitSaved(page,{mathGroup:value});
         }
         assert.match(await homework.textContent(),/Gp1 fictional/);assert.match(await homework.textContent(),/Gp2 fictional/);
@@ -998,9 +1004,9 @@ async function nativeOnly() {
         let index=0;
         for(const old of oldExtensions){
             const v=JSON.parse(fs.readFileSync(path.join(old,'manifest.json'),'utf8')).version;
-            const cases=['1.14.0','1.15.0','1.16.0','1.16.1','1.17.0','1.17.1'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
+            const cases=['1.14.0','1.15.0','1.16.0','1.16.1','1.17.0','1.17.1','1.18.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
                 ['1.13.0','1.13.1'].includes(v)?['book']:[null];
-            for(const style of cases)for(const low of ['1.17.0','1.17.1'].includes(v)?[false,true]:[undefined])await upgradeBrowser(old,++index,style,low);
+            for(const style of cases)for(const low of ['1.17.0','1.17.1','1.18.0'].includes(v)?[false,true]:[undefined])await upgradeBrowser(old,++index,style,low);
         }
         console.log(`ALL CHROMIUM CHECKS PASSED (${index} same-ID updates)`);
     }finally{fs.rmSync(scratch,{recursive:true,force:true});}

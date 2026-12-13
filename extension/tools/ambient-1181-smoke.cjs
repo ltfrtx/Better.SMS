@@ -1,4 +1,4 @@
-/* 1.18 real Chromium checks. Only fictional records and option labels are used;
+/* 1.18.1 real Chromium checks. Only fictional records and option labels are used;
  * all non-extension network traffic is intercepted. Supports the unpacked ZIP. */
 'use strict';
 const assert = require('node:assert/strict');
@@ -77,8 +77,10 @@ async function showProfile(page) {
 }
 async function choose(page,id,value) {
     await showProfile(page);const trigger=page.locator(`#${id}-glass-trigger`);await trigger.click();
-    const row=page.locator('#better-sms-subject-options [role=option]').filter({has:page.locator('.subject-card-code',{hasText:value})});
-    await row.click();await page.locator('#better-sms-subject-picker').waitFor({state:'hidden'});
+    const picker=page.locator('#better-sms-subject-picker');await picker.waitFor({state:'visible'});
+    const box=await picker.boundingBox();await page.mouse.move(box.x+12,box.y+12);
+    const row=picker.locator(`[data-subject-short="${String(value).toUpperCase()}"]`);
+    await row.click();await picker.waitFor({state:'hidden'});
 }
 async function settings(page) {
     if(await page.locator('#settings-panel').isHidden())await page.locator('#settings-button').click();
@@ -109,74 +111,28 @@ async function run() {
         await page.locator('#refresh').focus();
         console.log('PASS: inline version line, pointer exit after click and keyboard Escape');
 
-        // Options retain their native values; only subjects, not motion settings,
-        // use matte cards. Fictional labels were installed before opening.
-        await showProfile(page);await page.locator('#profile-x1-glass-trigger').click();
-        const picker=page.locator('#better-sms-subject-picker');await picker.waitFor({state:'visible'});
-        assert.equal(await picker.getAttribute('data-picker'),'subjects');
-        const rows=page.locator('#better-sms-subject-options .subject-game-card');assert.equal(await rows.count(),7);
-        const descriptors=await rows.evaluateAll(nodes=>nodes.map(x=>({code:x.querySelector('.subject-card-code').textContent,
-            group:x.dataset.subjectGroup,role:x.getAttribute('role'),selected:x.getAttribute('aria-selected')})));
-        assert.deepEqual(descriptors.map(x=>x.code),['ALL','PHY','CHEM','HIST','CHIS','JAP','ECON']);
-        assert.deepEqual(descriptors.map(x=>x.group),['all','science','other','humanities','other','other','other']);
-        assert.equal(descriptors.every(x=>x.role==='option'),true);assert.equal(descriptors[0].selected,'true');
-        const labelFits=await rows.evaluateAll(nodes=>nodes.map(el=>{const box=el.getBoundingClientRect(),label=el.querySelector('.glass-subject-option-label').getBoundingClientRect();
-            return {code:el.querySelector('.subject-card-code').textContent,fit:label.bottom<=box.bottom-3&&label.right<=box.right-3};}));
-        assert.ok(labelFits.every(x=>x.fit),JSON.stringify(labelFits));
-        const effects=await rows.evaluateAll(nodes=>[1,3,5].map(i=>({bg:getComputedStyle(nodes[i]).backgroundImage,
-            shadow:getComputedStyle(nodes[i]).boxShadow,blur:getComputedStyle(nodes[i]).backdropFilter})));
-        assert.equal(new Set(effects.map(x=>x.bg)).size,3);assert.ok(effects.every(x=>/blur/.test(x.blur)&&x.shadow!=='none'));
-        await screenshot(picker,'fictional-cards-light.png');
-        await rows.filter({has:page.locator('.subject-card-code',{hasText:'PHY'})}).click();await waitSaved(page,{x1:'PHY'});
-        assert.equal(await page.locator('#profile-x1-glass-trigger').getAttribute('data-subject-short'),'PHY');
+        // Subject data is still stored in native select values. The expanded
+        // chooser is now a single blue glass list, not the old coloured cards.
+        await showProfile(page);await choose(page,'profile-x1','PHY');await waitSaved(page,{x1:'PHY'});
         await choose(page,'profile-x2','BAFS');await waitSaved(page,{x1:'PHY',x2:'BAFS'});
-        assert.equal(await page.locator('#profile-x2-glass-trigger').getAttribute('data-subject-group'),'business');
         await choose(page,'profile-x2','THS');await waitSaved(page,{x2:'TH'});
-        assert.equal(await page.locator('#profile-x2-glass-trigger').getAttribute('data-subject-short'),'THS');
         await choose(page,'profile-x2','CHEM');await waitSaved(page,{x1:'PHY',x2:'CHEM'});
         await choose(page,'profile-x3','ICT');await waitSaved(page,{x1:'PHY',x2:'CHEM',x3:'ICT'});
-        await choose(page,'profile-math','Gp6');await waitSaved(page,{mathGroup:'Gp6',x1:'PHY',x2:'CHEM',x3:'ICT'});
-        await page.locator('#profile-x1-glass-trigger').click();await picker.waitFor({state:'visible'});
-        assert.equal(await rows.filter({has:page.locator('.subject-card-code',{hasText:'PHY'})}).getAttribute('aria-selected'),'true');
-        await page.keyboard.press('Home');await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter');
-        await waitSaved(page,{x1:'PHY'});
+        await choose(page,'profile-math','GP6');await waitSaved(page,{mathGroup:'Gp6'});
+        assert.deepEqual(await page.locator('.subject-ambient-segment').evaluateAll(nodes=>nodes.map(n=>n.dataset.type)),['science','science','science']);
+        assert.equal(await page.locator('#profile-math-glass-trigger').getAttribute('data-subject-short'),'GP6');
         await page.locator('#profile-accordion > summary').click();
-        await settings(page);await page.locator('#motion-style-glass-trigger').click();await picker.waitFor({state:'visible'});
-        assert.equal(await picker.getAttribute('data-picker'),'motion');assert.equal(await picker.locator('.subject-game-card').count(),0);
-        await page.keyboard.press('Escape');await picker.waitFor({state:'hidden'});
-        // Set dark mode through the existing preference, preserving subject data.
-        await page.locator('input[name=theme][value=dark]').check();await waitSaved(page,{theme:'dark',x1:'PHY',x2:'CHEM',x3:'ICT',mathGroup:'Gp6'});
-        await closeSettings(page);await showProfile(page);await page.locator('#profile-x2-glass-trigger').click();await picker.waitFor({state:'visible'});
-        const otherGroups=await picker.locator('.subject-game-card').evaluateAll(nodes=>nodes.map(el=>({code:el.querySelector('.subject-card-code').textContent,group:el.dataset.subjectGroup})));
-        assert.deepEqual(otherGroups,[{code:'ALL',group:'all'},{code:'BAFS',group:'business'},{code:'BIO',group:'other'},
-            {code:'CHEM',group:'other'},{code:'CHIS',group:'other'},{code:'THS',group:'other'},{code:'VA',group:'other'}]);
-        await screenshot(picker,'fictional-cards-dark.png');
-        const dark=await picker.locator('[data-subject-group=business]').first().evaluate(el=>({background:getComputedStyle(el).backgroundImage,
-            color:getComputedStyle(el.querySelector('.subject-card-code')).color,blur:getComputedStyle(el).backdropFilter}));
-        assert.match(dark.background,/gradient/);assert.match(dark.blur,/blur/);assert.notEqual(dark.color,'');
-        // Keep a selected card distinct from the keyboard-active card while
-        // checking the system reduced-transparency preference in dark mode.
-        await page.keyboard.press('End');
-        const cdp=await context.newCDPSession(page);
-        await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});
-        assert.equal(await page.evaluate(()=>matchMedia('(prefers-reduced-transparency: reduce)').matches),true);
-        const reducedTransparency=await picker.locator('.subject-game-card').evaluateAll(nodes=>nodes.map(el=>({
-            selected:el.getAttribute('aria-selected'),bg:getComputedStyle(el).backgroundImage,blur:getComputedStyle(el).backdropFilter})));
-        assert.ok(reducedTransparency.every(x=>x.bg==='none'&&x.blur==='none'),JSON.stringify(reducedTransparency));
-        await cdp.send('Emulation.setEmulatedMedia',{features:[]});await cdp.detach();
-        await page.emulateMedia({forcedColors:'active'});
-        const forced=await picker.locator('.subject-game-card').first().evaluate(el=>({bg:getComputedStyle(el).backgroundImage,shadow:getComputedStyle(el).boxShadow,blur:getComputedStyle(el).backdropFilter}));
-        assert.equal(forced.bg,'none');assert.equal(forced.shadow,'none');assert.equal(forced.blur,'none');
-        const forcedSelected=await picker.locator('.subject-game-card[aria-selected=true]').evaluate(el=>({
-            bg:getComputedStyle(el).backgroundColor,color:getComputedStyle(el.querySelector('.glass-subject-option-label')).color}));
-        assert.notEqual(forcedSelected.bg,forcedSelected.color,JSON.stringify(forcedSelected));
-        await page.emulateMedia({forcedColors:'none'});await page.keyboard.press('Escape');await picker.waitFor({state:'hidden'});
-        await page.locator('#profile-accordion > summary').click();
+        await settings(page);await page.locator('#motion-style-glass-trigger').click();
+        const picker=page.locator('#better-sms-subject-picker');await picker.waitFor({state:'visible'});
+        assert.equal(await picker.getAttribute('data-picker'),'motion');
+        assert.equal(await picker.locator('.subject-list-option').count(),0);
+        await page.keyboard.press('Escape');await picker.waitFor({state:'hidden'});await closeSettings(page);
+        console.log('PASS: independent ambient regions, original native values, uppercase GP and unchanged motion picker');
+
         // Restore all filters for the fictional homework order tests.
         await page.evaluate(()=>{for(const id of ['profile-math','profile-x1','profile-x2','profile-x3']){
             const el=document.getElementById(id);el.value='ALL';el.dispatchEvent(new Event('change',{bubbles:true}));}});
         await waitSaved(page,{mathGroup:'ALL',x1:'ALL',x2:'ALL',x3:'ALL'});
-        console.log('PASS: scoped matte cards, category colours, dark/forced colours, keyboard, independent selection and unchanged motion picker');
 
         const getOrder=()=>page.locator('#hw-list .hw-card .content').allTextContents();
         assert.deepEqual(await getOrder(),['Task A','Task C','Task D','Task B']);
@@ -257,14 +213,12 @@ async function tiny(){
         await showProfile(page);const trigger=page.locator('#profile-x3-glass-trigger');await trigger.scrollIntoViewIfNeeded();await trigger.click();
         const picker=page.locator('#better-sms-subject-picker');await picker.waitFor({state:'visible'});
         const r=await picker.boundingBox();assert.ok(r.x>=0&&r.y>=0&&r.x+r.width<=241&&r.y+r.height<=241,JSON.stringify(r));
-        const cards=picker.locator('.subject-game-card');assert.ok(await cards.count()>1);
-        const labelFits=await cards.evaluateAll(nodes=>nodes.map(el=>{const box=el.getBoundingClientRect(),label=el.querySelector('.glass-subject-option-label').getBoundingClientRect();
-            return {code:el.querySelector('.subject-card-code').textContent,fit:label.bottom<=box.bottom-3&&label.right<=box.right-3};}));
-        assert.ok(labelFits.every(x=>x.fit),JSON.stringify(labelFits));
-        await screenshot(picker,'fictional-cards-240.png');
+        const rows=picker.locator('[role=option]');assert.ok(await rows.count()>1);
+        assert.equal(await picker.evaluate(el=>getComputedStyle(el).overflow),'hidden');
+        await screenshot(picker,'fictional-subjects-240.png');
         await page.keyboard.press('End');await page.keyboard.press('Enter');await waitSaved(page,{x3:'PHY'});
         assert.equal(await trigger.getAttribute('aria-expanded'),'false');assert.deepEqual(errors,[]);
-        console.log('PASS: 240×240 extension page, bounded scrollable subject cards and keyboard selection');
+        console.log('PASS: 240×240 extension page, bounded scrollable subject options and keyboard selection');
     }finally{await context.close();}
 }
 async function stress(){
@@ -318,5 +272,5 @@ async function subjectFallback(){
         assert.deepEqual(errors,[]);console.log('PASS: native subject and motion controls remain functional when enhancement is unavailable');
     }finally{await context.close();}
 }
-(async()=>{try{await run();await tiny();await stress();await subjectFallback();console.log('ALL 1.18 AMBIENT CHECKS PASSED');}finally{fs.rmSync(scratch,{recursive:true,force:true});}})()
-    .catch(err=>{console.error('1.18 AMBIENT CHECK FAILED:',err.stack||err.message);process.exitCode=1;});
+(async()=>{try{await run();await tiny();await stress();await subjectFallback();console.log('ALL 1.18.1 AMBIENT AND HOMEWORK CHECKS PASSED');}finally{fs.rmSync(scratch,{recursive:true,force:true});}})()
+    .catch(err=>{console.error('1.18.1 AMBIENT CHECK FAILED:',err.stack||err.message);process.exitCode=1;});

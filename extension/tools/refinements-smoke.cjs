@@ -39,6 +39,12 @@ async function waitSaved(page,fields) {
     await page.waitForFunction(expected=>new Promise(resolve=>chrome.storage.local.get('savedState',data=>resolve(
         Object.entries(expected).every(([key,value])=>data.savedState?.[key]===value)))),fields);
 }
+// The menu deliberately floats until hovered; place the real pointer on it
+// before Playwright's stability check, just as a user would when selecting.
+async function pauseSubjectMenu(page) {
+    const panel=page.locator('#better-sms-subject-picker');await panel.waitFor({state:'visible'});
+    const r=await panel.boundingBox();await page.mouse.move(r.x+12,r.y+12);
+}
 async function settings(page) {
     if(await page.locator('#settings-panel').isHidden())await page.locator('#settings-button').click();
     await page.locator('#settings-panel').waitFor({state:'visible'});
@@ -154,7 +160,7 @@ async function main() {
 
         await page.locator('#profile-accordion > summary').click();
         await page.locator('#profile-math-glass-trigger').click();
-        await page.locator('#better-sms-subject-options [data-index="1"]').click();await waitSaved(page,{mathGroup:'Gp1'});
+        await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="1"]').click();await waitSaved(page,{mathGroup:'Gp1'});
         await page.locator('#profile-accordion > summary').click();
         assert.equal(await hw.count(),2);assert.equal(await reminders.count(),2);
         await selectFilter(page,'TODAY');await breadcrumb(page,'功課','1 項');assert.equal(await hw.count(),1);assert.match(await hw.textContent(),/MCED/);
