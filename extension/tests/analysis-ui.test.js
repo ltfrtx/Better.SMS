@@ -50,6 +50,18 @@ test('does not imply an empty task list if there is no synced data, and displays
     dom.window.close();
 });
 
+test('unverified API or partial-range analysis never claims a complete empty list or finish', () => {
+    const dom = app(), w = dom.window, target = w.document.querySelector('#analysis');
+    const options = { dataAvailable: true, dataIncomplete: true, syncMessage: '完整性尚未核實。' };
+    w.BetterSMSAnalysisUI.render(target, [], options);
+    assert.match(target.textContent, /已載入資料中沒有未完成功課/);
+    assert.match(target.textContent, /來源可能不完整/);
+    w.BetterSMSAnalysisUI.render(target, [{ subject: 'Math', content: 'Fictional', time: '10 分鐘' }], options);
+    assert.equal(target.querySelector('.analysis-hero-label').textContent, '已載入功課的估算完成');
+    assert.match(target.textContent, /完整性尚未核實/);
+    dom.window.close();
+});
+
 test('escapes record content when rendering the analysis list', () => {
     const dom = app(), w = dom.window, target = w.document.querySelector('#analysis');
     w.BetterSMSAnalysisUI.render(target, [{ subject: 'Math', time: '10 分鐘', content: '<img src=x onerror=alert(1)>' }], { dataAvailable: true });

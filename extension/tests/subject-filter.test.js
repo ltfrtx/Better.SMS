@@ -164,3 +164,12 @@ test('MCED and IAE are shared for every Math and X selection, without introducin
     for (const subject of ['XMCED','MCED2','IAE3','ALIAE']) assert.equal(filter.isCommonSubject(subject),false,subject);
     assert.equal(filter.isCommonSubject('Chinese History'),false,'other electives remain electives');
 });
+
+test('CHIST display abbreviation maps back to the unchanged CHIS stored value',()=>{
+    assert.equal(filter.electiveSubject('CHIST'),'CHIS');
+    const own={x1:'CHIS',x2:'CHIS',x3:'ICT',mathGroup:'ALL'};
+    const other={x1:'PHY',x2:'BIO',x3:'ICT',mathGroup:'ALL'};
+    assert.equal(filter.evaluate(item('CHIST','DEMO'),own).visible,true);
+    assert.equal(filter.evaluate(item('CHIST','DEMO'),other).visible,false);
+    assert.equal(filter.isCommonSubject('CHIST'),false);
+});

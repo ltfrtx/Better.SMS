@@ -62,6 +62,25 @@ test('enhancement preserves all native option values and restores fields and lab
     assert.equal(d.getElementById('better-sms-subject-picker'),null);app.dom.window.close();
 });
 
+test('scrolling a short subject list never clears its max-height while repositioning', () => {
+    const app=setup(),{d,w,picker}=app;
+    d.querySelector('#profile-x1-glass-trigger').click();
+    const panel=d.querySelector('#better-sms-subject-picker'),list=d.querySelector('#better-sms-subject-options');
+    let proto=panel.style,descriptor;
+    while(proto && !(descriptor=Object.getOwnPropertyDescriptor(proto,'maxHeight'))) proto=Object.getPrototypeOf(proto);
+    assert.ok(descriptor && descriptor.get && descriptor.set);
+    const writes=[];
+    Object.defineProperty(panel.style,'maxHeight',{
+        configurable:true,
+        get(){return descriptor.get.call(this);},
+        set(value){writes.push(value);if(value==='')list.scrollTop=0;descriptor.set.call(this,value);}
+    });
+    list.scrollTop=42;list.dispatchEvent(new w.Event('scroll'));
+    assert.equal(writes.includes(''),false);
+    assert.equal(list.scrollTop,42);
+    picker.destroy();app.dom.window.close();
+});
+
 test('pointer selection dispatches native events once and leaves other fields untouched', () => {
     const app=setup(),{d,picker}=app,select=d.querySelector('#profile-x2'),other=d.querySelector('#profile-x1');
     const trigger=d.querySelector('#profile-x2-glass-trigger');let input=0,change=0;

@@ -34,6 +34,18 @@
     }
     function quizDecision(event, profile) {
         const selected = profile || {};
+        if (event && event.apiSource) {
+            // Only the subject is used for the existing elective selection.
+            // Neither a title, free-text note, teacher nor quiz_group is a
+            // verified Math/group selector, so never hide on that basis.
+            const math = /\b(?:MATH|MATHS|MATHEMATICS|M\s*[12])\b|數學|数学/i.test(event.subject || '');
+            const otherModule = /^(?:OTHER|其他)$/i.test(String(event.subject || '').trim()) &&
+                /^\s*[*\[(（-]*\s*(?:M\s*[12]|MODULE\s*[12])\b/i.test(String(event.title || ''));
+            const result = math || otherModule ? { visible: true, warning: '' } :
+                Subject.evaluate({ subject: event.subject, content: '', teacher: '' }, selected);
+            const warning = [result.warning, 'API 測驗類型、組別與老師欄位尚未核實，請核對 SMS'].filter(Boolean).join('；');
+            return { visible: result.visible, warning };
+        }
         if (Subject.isCommonSubject(event.subject)) return { visible: true, warning: '' };
         const isMath = /\b(?:MATH|MATHS|MATHEMATICS|M\s*[12])\b|數學|数学/i.test(event.subject);
         const blocks = Subject.electiveBlocks(event.category || '');
@@ -90,7 +102,7 @@
                     count = data.parsedTotal;
                 }
             }
-            return { kind, month, count };
+            return { kind, month, count, sourceKind: data && data.sourceKind || '' };
         }
         function status(message, isError = false) {
             const n = $('calendar-status'); n.textContent = message; n.classList.toggle('is-error', isError);
@@ -140,6 +152,9 @@
             if (isDetailLink) button.setAttribute('aria-label', `查看 ${event.date} ${event.subject} ${event.title} 的詳情`);
             button.addEventListener('click', () => openDetails('小測詳情', [
                 event.date, `${event.subject} · ${event.title}`, event.category,
+                event.apiSource && event.apiType ? `API 類型（未核實）：${event.apiType}` : '',
+                event.apiSource && event.apiGroup ? `API 組別（未核實）：${event.apiGroup}` : '',
+                event.apiSource && event.apiTeacherCode ? `API 老師欄位（未核實）：${event.apiTeacherCode}` : '',
                 event.notes ? `內容：${event.notes}` : '', event.author, warning ? `注意：${warning}` : ''
             ]));
             return button;
@@ -190,7 +205,10 @@
                 for (const item of data.legend) legend.append(element('span', `calendar-legend-item status-${item.status}`, item.label));
                 body.append(legend);
             }
-            if (data.kind === 'quiz') body.append(element('p', 'calendar-summary', `本月符合選科的小測：${events.length} 項；未能確認的項目會保留提示。`));
+            if (data.kind === 'quiz' && data.notice) body.append(element('p', 'calendar-data-incomplete', data.notice));
+            if (data.kind === 'quiz') body.append(element('p', 'calendar-summary', data.sourceKind === 'api'
+                ? `API 回傳中符合科目的測驗：${events.length} 項；組別和類型尚未核實。`
+                : `本月符合選科的小測：${events.length} 項；未能確認的項目會保留提示。`));
             const grid = element('div', 'calendar-grid');
             grid.setAttribute('role', 'table'); grid.setAttribute('aria-label', `${month} ${kind === 'quiz' ? '小測' : '留堂'}月曆`);
             const headingRow = element('div', 'calendar-row'); headingRow.setAttribute('role', 'row'); grid.append(headingRow);
@@ -217,7 +235,8 @@
             if (data.kind === 'quiz') {
                 const list = element('div', 'calendar-agenda');
                 list.append(element('h3', '', '本月小測'));
-                if (!events.length) list.append(element('p', 'calendar-empty', '這個月份沒有符合目前選科的小測。'));
+                if (!events.length) list.append(element('p', 'calendar-empty', data.sourceKind === 'api'
+                    ? 'API 回傳中未找到符合目前科目的測驗；未列出不代表沒有。' : '這個月份沒有符合目前選科的小測。'));
                 for (const { event, decision } of events) {
                     const row = element('article', 'calendar-agenda-item');
                     const head = element('div', 'calendar-agenda-head');
@@ -243,24 +262,33 @@
             if (controller) controller.abort();
             const serial = ++request;
             const prior = cache.get(key);
-            if (prior && !force) { loading = false; setControls(); render(prior); status('已載入（本次開啟的資料）。'); return; }
+            if (prior && !force) { loading = false; setControls(); render(prior); status(`已載入（本次開啟的資料）。${prior.syncStatus119 || ''}`); return; }
             controller = new AbortController();
             const signal = controller.signal;
             loading = true; setControls();
             status(prior ? '正在重新載入，暫時顯示上次資料…' : '正在載入 SMS 月曆…');
             render(prior);
             try {
-                let data;
-                try { data = await Client.fetchCalendar(currentKind, currentMonthValue, { signal }); }
-                catch (error) {
-                    if (signal.aborted || serial !== request) return;
-                    if (!options.fetchViaTab) throw error;
-                    try { data = await options.fetchViaTab(currentKind, currentMonthValue); }
-                    catch (_fallbackError) { throw error; }
+                let data, sourceResult = null;
+                if (options.fetchSelectedCalendar) {
+                    sourceResult = await options.fetchSelectedCalendar(currentKind, currentMonthValue, signal);
+                    data = sourceResult && sourceResult.data;
+                } else {
+                    try { data = await Client.fetchCalendar(currentKind, currentMonthValue, { signal }); }
+                    catch (error) {
+                        if (signal.aborted || serial !== request) return;
+                        if (!options.fetchViaTab) throw error;
+                        try { data = await options.fetchViaTab(currentKind, currentMonthValue); }
+                        catch (_fallbackError) { throw error; }
+                    }
                 }
                 if (signal.aborted || serial !== request || currentKind !== kind || currentMonthValue !== month) return;
                 if (!data || data.kind !== kind || data.month !== month || !Array.isArray(data.days) || (kind === 'quiz' && !Array.isArray(data.events))) throw new Error('月曆資料不完整，請重新載入。');
-                cache.set(key, data); render(data); status('已從 SMS 載入。');
+                const source = sourceResult && sourceResult.source === 'api' ? 'API' : 'SMS 網頁';
+                data.syncStatus119 = sourceResult && sourceResult.fallback
+                    ? `${sourceResult.fallbackReason || '優先來源未能使用。'} 已改用 ${source}。` :
+                        source === 'API' ? '已從 API 載入。' : '已從 SMS 載入（網頁）。';
+                cache.set(key, data); render(data); status(data.syncStatus119);
             } catch (error) {
                 if (signal.aborted || serial !== request) return;
                 render(prior);
@@ -291,7 +319,12 @@
         function open() { active = true; void load(); }
         function close() { active = false; ++request; if (controller) controller.abort(); loading = false; pendingMotion = null; setControls(); }
         function profileChanged() { if (active && kind === 'quiz' && resultForCurrent()) render(resultForCurrent()); }
-        return { bind, open, close, profileChanged, headerSummary };
+        function suspendSource() {
+            ++request; if (controller) controller.abort(); loading = false; setControls();
+            if (active) status('正在更新同步設定，暫停先前的請求。');
+        }
+        function sourceChanged() { cache.clear(); if (active) void load(true); }
+        return { bind, open, close, profileChanged, headerSummary, suspendSource, sourceChanged };
     }
     root.BetterSMSCalendarUI = { create, quizDecision, gridDates, moveMonth };
 })(globalThis);

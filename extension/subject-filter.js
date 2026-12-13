@@ -29,7 +29,7 @@
     // whereas Chinese History is a selectable elective.
     function electiveSubject(value) {
         const s = normalize(value);
-        if (/\b(?:CHIS|CHINESE\s+HISTORY)\b|中國歷史|中国历史|中史/.test(s)) return 'CHIS';
+        if (/\b(?:CHIS|CHIST|CHINESE\s+HISTORY)\b|中國歷史|中国历史|中史/.test(s)) return 'CHIS';
         if (/\b(?:PHY|PHYSICS)\b|物理/.test(s)) return 'PHY';
         if (/\b(?:CHEM|CHEMISTRY)\b|化學|化学/.test(s)) return 'CHEM';
         if (/\b(?:HIST|HISTORY)\b|歷史|历史/.test(s)) return 'HIST';

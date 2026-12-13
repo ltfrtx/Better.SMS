@@ -142,7 +142,9 @@
         if (options.syncMessage) container.appendChild(element('p', 'analysis-alert', options.syncMessage));
         const summary = analysis.summarize(records, options.now || new Date());
         if (!summary.rows.length) {
-            container.appendChild(element('div', 'analysis-empty', '目前篩選範圍內沒有未完成功課。'));
+            container.appendChild(element('div', 'analysis-empty', options.dataIncomplete
+                ? '已載入資料中沒有未完成功課；來源可能不完整，請核對 SMS。'
+                : '目前篩選範圍內沒有未完成功課。'));
             return;
         }
 
@@ -151,7 +153,7 @@
         overview.appendChild(facts);
         container.appendChild(overview);
         const hero = element('div', 'analysis-hero');
-        const estimatedLabel = summary.unknownCount ? '已知時數估算完成' : '預計完成時間';
+        const estimatedLabel = options.dataIncomplete ? '已載入功課的估算完成' : summary.unknownCount ? '已知時數估算完成' : '預計完成時間';
         hero.appendChild(element('div', 'analysis-hero-label', estimatedLabel));
         // When only zero-minute work is known and other durations are missing,
         // showing "now" as a finish time would be misleading.
