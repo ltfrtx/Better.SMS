@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.13.2';
+    const VERSION = '1.14.0';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -63,6 +63,7 @@
     let analysisTimer = null;
     const $ = id => document.getElementById(id);
     let calendarUI = null;
+    let glassNavigation = null;
 
     function normalizeState(input) {
         const value = { ...DEFAULT_STATE, ...(input || {}) };
@@ -83,7 +84,8 @@
         // Names are no longer offered or retained; existing Math/X choices remain intact.
         delete value.student;
         if (!['light', 'dark'].includes(value.theme)) value.theme = 'light';
-        if (!['book', 'slide', 'fade', 'off'].includes(value.motionStyle)) value.motionStyle = 'slide';
+        if (value.motionStyle === 'book') value.motionStyle = 'glass'; // Retired effect; preserve speed and other settings.
+        if (!['glass', 'slide', 'fade', 'off'].includes(value.motionStyle)) value.motionStyle = 'slide';
         if (!['fast', 'normal', 'slow'].includes(value.motionSpeed)) value.motionSpeed = 'normal';
         return value;
     }
@@ -288,6 +290,7 @@
             section.setAttribute('aria-labelledby', stacked ? `${name}-heading` : `tab-${name}`);
         }
         document.querySelectorAll('input[name="view-mode"]').forEach(radio => { radio.checked = radio.value === state.viewMode; });
+        if (glassNavigation) glassNavigation.refresh();
     }
 
     function renderTheme() {
@@ -297,6 +300,9 @@
 
     function renderMotionControls() {
         $('motion-style').value = state.motionStyle;
+        document.documentElement.dataset.motionStyle = state.motionStyle;
+        $('motion-preview-frame').dataset.motionStyle = state.motionStyle;
+        if (glassNavigation) glassNavigation.refresh();
         const slider = $('motion-speed');
         const position = MOTION_SPEEDS.indexOf(state.motionSpeed);
         slider.value = String(position);
@@ -307,7 +313,8 @@
         $('motion-speed-control').classList.toggle('is-disabled', slider.disabled);
         const reduced = globalThis.BetterSMSMotion && globalThis.BetterSMSMotion.reducedMotion();
         $('motion-status').textContent = state.motionStyle === 'off' ? '已關閉分頁及選單動態。' :
-            reduced ? '系統已設定減少動態效果。' : '切換分頁及開合選單時套用，並跟隨系統的減少動態設定。';
+            reduced ? '系統已設定減少動態效果。' : state.motionStyle === 'glass' ?
+                '可拖動分頁，或左右滑動內容切換。' : '切換分頁及開合選單時套用，並跟隨系統的減少動態設定。';
     }
 
     function previewMotion() {
@@ -316,7 +323,7 @@
             style: state.motionStyle, speed: state.motionSpeed,
             direction: 1, id: 'better-sms-motion-preview'
         });
-        const labels = { book: '翻書頁', slide: '左右滑動', fade: '柔和淡入' };
+        const labels = { glass: 'Liquid Glass', slide: '左右滑動', fade: '柔和淡入' };
         $('motion-status').textContent = result.played ? `預覽：${labels[state.motionStyle]}。` :
             result.reason === 'off' ? '已關閉分頁及選單動態。' :
             result.reason === 'reduced' ? '系統已設定減少動態效果。' : '這個瀏覽器未能播放預覽。';
@@ -546,11 +553,6 @@
     function chooseTab(name, focus = false) {
         const previous = state.activeTab;
         const motion = globalThis.BetterSMSMotion;
-        const previousPane = state.viewMode === 'stacked' && previous === 'homework' ? $('lists-panel') : $(`${previous}-section`);
-        // Only the book effect needs an in-memory, non-interactive visual copy
-        // of the old page; the live content and all other effects stay unchanged.
-        const snapshot = previous !== name && motion && state.motionStyle === 'book' ?
-            motion.capture(previousPane, {clipBelow:$('list-tabs')}) : null;
         state.activeTab = name; saveState(); renderRecords(); updateAnalysisTimer();
         if (calendarUI) { if (name === 'calendar') calendarUI.open(); else calendarUI.close(); }
         if (previous !== name && motion) {
@@ -559,7 +561,7 @@
             const names = state.viewMode === 'stacked' ? ['homework', 'analysis', 'calendar'] : ['homework', 'reminders', 'analysis', 'calendar'];
             const direction = names.indexOf(name) < names.indexOf(previous) ? -1 : 1;
             const pane = state.viewMode === 'stacked' && name === 'homework' ? $('lists-panel') : $(`${name}-section`);
-            motion.play(pane, { style: state.motionStyle, speed: state.motionSpeed, direction, snapshot, clipBelow: $('list-tabs'), id: 'better-sms-tab' });
+            motion.play(pane, { style: state.motionStyle, speed: state.motionSpeed, direction, id: 'better-sms-tab' });
         }
         if (focus) $(`tab-${name}`).focus();
     }
@@ -747,6 +749,13 @@
         if (globalThis.BetterSMSCalendarUI) {
             calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab });
             calendarUI.bind();
+        }
+        if (globalThis.BetterSMSGlassNavigation) {
+            glassNavigation = globalThis.BetterSMSGlassNavigation.create({
+                tablist:$('list-tabs'), indicator:$('liquid-glass-indicator'),
+                contentRoots:[$('lists-panel'), $('analysis-section'), $('calendar-section')],
+                getState:() => state, choose:(name, focus) => chooseTab(name, focus)
+            });
         }
         bindEvents();
         chrome.storage.onChanged.addListener((changes, area) => {

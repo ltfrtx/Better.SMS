@@ -770,6 +770,69 @@
     html[data-theme="dark"] .motion-preview-frame { background:#132b40; border-color:#34516b; }
     html[data-theme="dark"] .motion-preview-card { color:#c2e8ff; background:#223c52; border-color:#41657c; }
 
+
+    /* Liquid Glass is limited to the navigation layer; records and controls
+       beneath stay flat, readable and fully interactive. */
+    .liquid-definitions { position:absolute; width:0; height:0; overflow:hidden; pointer-events:none; }
+    .list-tabs { position:relative; isolation:isolate; touch-action:pan-y pinch-zoom; user-select:none; }
+    .liquid-glass-indicator { display:none; position:absolute; left:0; top:0; z-index:0; pointer-events:none;
+      border-radius:999px; box-sizing:border-box; will-change:transform,width,height;
+      border:1px solid rgba(255,255,255,.76);
+      background:linear-gradient(155deg,rgba(255,255,255,.60) 0%,rgba(246,253,255,.25) 38%,rgba(150,221,251,.14) 68%,rgba(255,255,255,.48) 100%);
+      -webkit-backdrop-filter:blur(2px) saturate(1.32); backdrop-filter:blur(2px) saturate(1.32);
+      box-shadow:inset 0 1px 1px rgba(255,255,255,.98),inset 0 -1px 3px rgba(65,156,206,.22),
+        0 3px 9px rgba(28,98,139,.19),0 1px 2px rgba(33,102,145,.13);
+    }
+    .liquid-glass-indicator::before, .liquid-glass-indicator::after { content:""; position:absolute; pointer-events:none; border-radius:inherit; }
+    .liquid-glass-indicator::before { inset:1px 4px auto; height:40%;
+      background:linear-gradient(180deg,rgba(255,255,255,.46),rgba(255,255,255,0)); }
+    .liquid-glass-indicator::after { inset:1px; border:1px solid rgba(255,255,255,.28);
+      box-shadow:inset 2px 0 3px rgba(255,255,255,.26),inset -2px 0 3px rgba(76,163,208,.18); }
+    .liquid-glass-indicator[data-lens="ready"] { -webkit-backdrop-filter:url(#better-sms-liquid-lens) blur(1px) saturate(1.32);
+      backdrop-filter:url(#better-sms-liquid-lens) blur(1px) saturate(1.32); }
+    html[data-motion-style="glass"] .list-tabs { border-radius:14px;
+      background:radial-gradient(ellipse at 20% 0%,rgba(255,255,255,.76),transparent 42%),
+        linear-gradient(116deg,#d9edf9 0%,#e8f6fc 35%,#d5e9f4 68%,#e9f6fb 100%);
+      box-shadow:inset 0 0 0 1px rgba(101,163,194,.23),inset 0 1px 4px rgba(255,255,255,.65);
+    }
+    html[data-motion-style="glass"] .liquid-glass-indicator[data-ready="true"] { display:block; }
+    html[data-motion-style="glass"] .list-tab { position:relative; z-index:1; border-radius:11px; }
+    html[data-motion-style="glass"] .list-tabs[data-glass-ready="true"] .list-tab[aria-selected="true"] { background:transparent; box-shadow:none; color:#075985; }
+    html[data-motion-style="glass"] .list-tab:focus-visible { outline:2px solid #0284c7; outline-offset:-3px; }
+    html[data-motion-style="glass"] .list-tabs[data-dragging="true"] .liquid-glass-indicator {
+      box-shadow:inset 0 1px 2px rgba(255,255,255,1),inset 0 -2px 4px rgba(54,161,213,.24),
+        0 5px 14px rgba(20,102,151,.27),0 2px 4px rgba(20,102,151,.14);
+    }
+    html[data-theme="dark"][data-motion-style="glass"] .list-tabs {
+      background:radial-gradient(ellipse at 20% 0%,rgba(122,199,234,.17),transparent 44%),
+        linear-gradient(116deg,#1c3248,#254459 47%,#1b3045 75%,#203b51);
+      box-shadow:inset 0 0 0 1px rgba(150,204,232,.17),inset 0 1px 4px rgba(162,219,248,.08);
+    }
+    html[data-theme="dark"][data-motion-style="glass"] .liquid-glass-indicator {
+      border-color:rgba(206,241,255,.36);
+      background:linear-gradient(155deg,rgba(190,235,255,.28),rgba(129,201,239,.11) 45%,rgba(83,170,220,.18) 72%,rgba(208,243,255,.20));
+      box-shadow:inset 0 1px 1px rgba(220,247,255,.48),inset 0 -1px 4px rgba(81,162,211,.30),0 4px 12px rgba(0,8,20,.42);
+    }
+    html[data-theme="dark"][data-motion-style="glass"] .list-tabs[data-glass-ready="true"] .list-tab[aria-selected="true"] { background:transparent; box-shadow:none; color:#e4f7ff; }
+    html[data-theme="dark"][data-motion-style="glass"] .list-tab:focus-visible { outline-color:#7dd3fc; }
+    @media (prefers-reduced-transparency: reduce) {
+      html[data-motion-style="glass"] .liquid-glass-indicator { background:#f4fbff; -webkit-backdrop-filter:none; backdrop-filter:none; }
+      html[data-theme="dark"][data-motion-style="glass"] .liquid-glass-indicator { background:#29475f; }
+    }
+    @media (forced-colors: active) {
+      html[data-motion-style="glass"] .liquid-glass-indicator { background:Highlight; border:1px solid Highlight; -webkit-backdrop-filter:none; backdrop-filter:none; }
+      html[data-motion-style="glass"] .list-tabs[data-glass-ready="true"] .list-tab[aria-selected="true"] { color:HighlightText; }
+    }
+    .motion-preview-frame[data-motion-style="glass"] { background:linear-gradient(120deg,#d5eefb,#f5fbff 45%,#cfe9f6); }
+    .motion-preview-frame[data-motion-style="glass"] .motion-preview-card { border-radius:18px;
+      background:linear-gradient(155deg,rgba(255,255,255,.72),rgba(228,247,255,.32));
+      border-color:rgba(255,255,255,.88); box-shadow:inset 0 1px 2px #fff,0 3px 8px rgba(29,113,159,.18);
+      -webkit-backdrop-filter:blur(3px) saturate(1.3); backdrop-filter:blur(3px) saturate(1.3); }
+    html[data-theme="dark"] .motion-preview-frame[data-motion-style="glass"] { background:linear-gradient(120deg,#16344a,#28536b,#19354b); }
+    html[data-theme="dark"] .motion-preview-frame[data-motion-style="glass"] .motion-preview-card {
+      color:#e4f7ff; border-color:rgba(211,244,255,.42); background:linear-gradient(155deg,rgba(187,232,255,.28),rgba(100,173,212,.16));
+      box-shadow:inset 0 1px 2px rgba(224,249,255,.34),0 3px 8px rgba(0,0,0,.28); }
+
     /* An expanding summary changes colour on press but never changes size. */
     .date-summary:active, .profile-summary:active { background:#dbeafe; }
     html[data-theme="dark"] .date-summary:active, html[data-theme="dark"] .profile-summary:active { background:#33536d; }
@@ -802,7 +865,7 @@
   <div class="header">
     <div class="header-title-group">
       <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.13.2</div>
+      <div class="author">BetterSMS_1.14.0</div>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -893,7 +956,14 @@
   </details>
   </div>
 
+  <svg class="liquid-definitions" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <defs><filter id="better-sms-liquid-lens" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage id="liquid-glass-map" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="liquid-map"></feImage>
+      <feDisplacementMap in="SourceGraphic" in2="liquid-map" scale="8" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter></defs>
+  </svg>
   <div id="list-tabs" class="list-tabs" role="tablist" aria-label="功課、提醒、時間分析及月曆">
+    <span id="liquid-glass-indicator" class="liquid-glass-indicator" aria-hidden="true"></span>
     <button type="button" id="tab-homework" class="list-tab" role="tab" aria-controls="homework-section" aria-selected="true"><span id="homework-tab-label">功課</span> <span id="tab-homework-count" class="tab-count">0</span></button>
     <button type="button" id="tab-reminders" class="list-tab" role="tab" aria-controls="reminders-section" aria-selected="false" tabindex="-1">提醒 <span id="tab-reminders-count" class="tab-count">0</span></button>
     <button type="button" id="tab-analysis" class="list-tab" role="tab" aria-controls="analysis-section" aria-selected="false" tabindex="-1">時間分析</button>
@@ -975,7 +1045,7 @@
       <div class="motion-settings-grid">
         <label for="motion-style">效果
           <select id="motion-style">
-            <option value="book">翻書頁</option>
+            <option value="glass">Liquid Glass</option>
             <option value="slide">左右滑動</option>
             <option value="fade">柔和淡入</option>
             <option value="off">關閉</option>
@@ -988,7 +1058,7 @@
         </div>
       </div>
       <div class="motion-preview-row">
-        <div class="motion-preview-frame" aria-hidden="true"><div id="motion-preview-card" class="motion-preview-card"><span class="motion-preview-dot"></span><span>頁面預覽</span></div></div>
+        <div id="motion-preview-frame" class="motion-preview-frame" aria-hidden="true"><div id="motion-preview-card" class="motion-preview-card"><span class="motion-preview-dot"></span><span>頁面預覽</span></div></div>
         <button id="motion-preview-button" class="small-button" type="button">預覽</button>
       </div>
       <p id="motion-status" class="motion-status" aria-live="polite">切換分頁及開合選單時套用，並跟隨系統的減少動態設定。</p>
@@ -1072,6 +1142,7 @@
   <script src="calendar-client.js"></script>
   <script src="calendar-ui.js"></script>
   <script src="motion.js"></script>
+  <script src="glass-nav.js"></script>
   <script src="popup.js"></script>
   <script src="tutorial.js"></script>
   <script src="ui-feedback.js"></script>

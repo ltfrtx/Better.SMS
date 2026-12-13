@@ -10,7 +10,7 @@ const calendarFixtures = require('./fixtures/calendar-synthetic.js');
 const root = path.join(__dirname, '..');
 const popupHTML = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const fixture = fs.readFileSync(path.join(__dirname, 'fixtures/sms-synthetic.html'), 'utf8');
-const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'motion.js', 'popup.js'];
+const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'motion.js', 'glass-nav.js', 'popup.js'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const sampleProfile = { x1: 'PHY', x2: 'CHEM', x3: 'ICT', mathGroup: 'Gp6', modules: 'NONE', dateFilter: 'ALL' };
 
@@ -862,7 +862,7 @@ test('new default is slide and medium without overwriting any existing animation
     assert.equal(fresh.doc.querySelector('#motion-style').value, 'slide');
     assert.equal(fresh.doc.querySelector('#motion-speed').value, '1');
     assert.equal(fresh.store.savedState.futureFlag, 'fictional');
-    for (const style of ['book','slide','fade','off']) {
+    for (const style of ['glass','slide','fade','off']) {
         for (const [speed, position] of [['slow','0'],['normal','1'],['fast','2']]) {
             const prior = {motionStyle:style, motionSpeed:speed, futureFlag:'fictional'};
             const app = makePopup({store:{savedState:prior}});
@@ -950,4 +950,51 @@ test('profile menu remains usable when animations are off, reduced, or unsupport
     assert.equal(calls,2);
     assert.equal(d.querySelector('#profile-menu').hasAttribute('inert'),false);
     assert.deepEqual(app.errors, []);
+});
+
+
+test('retired book setting maps to Liquid Glass while preserving speed, profile, future fields and completion records', async t => {
+    const prior = {motionStyle:'book', motionSpeed:'slow', mathGroup:'ALL', x1:'ALL', x2:'ALL', x3:'ALL',
+        theme:'dark', viewMode:'tabs', activeTab:'homework', futureFlag:'fictional-preserved'};
+    const completion = {'fictional-completion-id':true};
+    const app = makePopup({store:{savedState:prior, completedHomeworkMap:completion}});
+    t.after(() => app.dom.window.close());
+    const {window:w,doc:d,store}=app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(d.querySelector('#motion-style').value,'glass');
+    assert.equal(d.querySelector('#motion-speed').value,'0');
+    assert.equal(d.documentElement.dataset.motionStyle,'glass');
+    assert.equal(store.savedState.motionStyle,'book'); // Read-time mapping does not write merely on load.
+    assert.deepEqual([...d.querySelector('#motion-style').options].map(option=>option.value),['glass','slide','fade','off']);
+    assert.equal(d.querySelector('#motion-style option[value="book"]'),null);
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    d.querySelector('#tab-reminders').click();
+    await waitFor(() => store.savedState.activeTab==='reminders');
+    assert.equal(store.savedState.motionStyle,'glass');
+    assert.equal(store.savedState.motionSpeed,'slow');
+    assert.equal(store.savedState.theme,'dark');
+    assert.equal(store.savedState.futureFlag,'fictional-preserved');
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    assert.deepEqual(app.errors,[]);
+});
+
+test('Liquid Glass setting produces its own preview and leaves menu and speed controls intact', async t => {
+    const app=makePopup({store:{savedState:{motionStyle:'slide',motionSpeed:'normal'}}});
+    t.after(() => app.dom.window.close());
+    const {window:w,doc:d,store}=app;
+    await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
+    let preview;
+    w.Element.prototype.getAnimations=function(){return [];};
+    w.Element.prototype.animate=function(frames,timing){preview={element:this,frames,timing};return {id:'',cancel(){}};};
+    change(w,d.querySelector('#motion-style'),'glass');
+    await waitFor(()=>store.savedState.motionStyle==='glass');
+    assert.equal(d.documentElement.dataset.motionStyle,'glass');
+    assert.equal(d.querySelector('#motion-preview-frame').dataset.motionStyle,'glass');
+    assert.equal(preview.element.id,'motion-preview-card');
+    assert.equal(preview.frames.length,3);
+    assert.equal(preview.timing.duration,320);
+    assert.match(d.querySelector('#motion-status').textContent,/Liquid Glass/);
+    assert.equal(d.querySelector('#motion-speed').disabled,false);
+    assert.ok(d.querySelector('#profile-accordion'));
+    assert.deepEqual(app.errors,[]);
 });
