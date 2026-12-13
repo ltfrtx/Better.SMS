@@ -1303,7 +1303,10 @@ test('date toolbar closes on an outside pointer or Escape and does not cover the
 test('status and detention details remain readable if compact popover enhancement is unavailable', async t=>{
     const app=makePopup({failCompactPopover:true,now:new Date(2026,11,10,12)});t.after(()=>app.dom.window.close());
     const d=app.doc;await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,true);
+    assert.equal(d.querySelector('#brand-title-group').classList.contains('is-fallback'),true);
+    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.17 BugFix');
+    assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,false);
+    assert.equal(d.querySelector('#sync-info-button').getAttribute('aria-describedby'),'sync-details');
     assert.equal(d.querySelector('#sync-info-anchor').classList.contains('is-fallback'),true);
     d.querySelector('#tab-calendar').click();await waitFor(()=>d.querySelector('.calendar-warning-details'));
     assert.equal(d.querySelector('.calendar-warning-trigger').hidden,true);
@@ -1313,17 +1316,18 @@ test('status and detention details remain readable if compact popover enhancemen
     assert.deepEqual(app.errors,[]);
 });
 
-test('brand shows the requested version on hover and repeated activation never changes its name', async t=>{
+test('version is a real immediate hover/focus popover, with click and Escape, not a native title or easter egg', async t=>{
     const app=makePopup();t.after(()=>app.dom.window.close());
     const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    const title=doc.querySelector('#brand-title');
-    assert.equal(title.textContent,'Better.SMS');
-    assert.equal(title.getAttribute('title'),'BetterSMS 1.17 BugFix');
-    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.17 BugFix');
-    assert.equal(doc.querySelector('.author'),null);
+    const title=doc.querySelector('#brand-title'),anchor=doc.querySelector('#brand-title-group'),tip=doc.querySelector('#brand-version-info');
+    assert.equal(title.textContent,'Better.SMS');assert.equal(title.getAttribute('title'),null);
+    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.17 BugFix');assert.equal(tip.textContent,'BetterSMS 1.17 BugFix');
+    assert.equal(tip.hidden,true);anchor.dispatchEvent(new w.Event('pointerenter'));assert.equal(tip.hidden,false);
+    anchor.dispatchEvent(new w.Event('pointerleave'));assert.equal(tip.hidden,true);
+    title.focus();assert.equal(tip.hidden,false);assert.equal(title.getAttribute('aria-expanded'),'true');
+    title.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.equal(tip.hidden,true);
     for(let n=0;n<12;n++)title.click();
-    for(const key of ['Enter',' ']) title.dispatchEvent(new w.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
-    assert.equal(title.textContent,'Better.SMS');assert.deepEqual(app.errors,[]);
+    assert.equal(title.textContent,'Better.SMS');assert.equal(doc.querySelector('.author'),null);assert.deepEqual(app.errors,[]);
 });
 
 test('homework stable partition applies to stored completion and immediate changes without moving reminders', async t=>{
@@ -1386,4 +1390,95 @@ test('low performance mode persists, leaves selected motion and other saved data
     assert.equal(reopened.store.savedState.motionStyle,'glass');assert.equal(reopened.store.savedState.motionSpeed,'slow');
     assert.deepEqual(reopened.store.completedHomeworkMap,completion);
     assert.deepEqual(app.errors,[]);assert.deepEqual(reopened.errors,[]);
+});
+
+test('breadcrumb follows each page, pending homework, date filters and combined layout', async t=>{
+    const date='02/11/2026', next='03/11/2026';
+    const hw=[fictionalRow(date,'MCED','Fictional A'),fictionalRow(date,'IAE','Fictional B'),fictionalRow(next,'STEAM','Fictional C')];
+    const reminders=[fictionalRow(date,'MCED','Reminder A'),fictionalRow(next,'IAE','Reminder B')];
+    const done={[`${date}_IAE_Fictional B_示例老師`]:true};
+    const app=makePopup({html:fictionalTables(hw,reminders),now:new Date(2026,10,2,10),
+        store:{savedState:{fromDate:'2026-11-01',dateFilter:'ALL'},completedHomeworkMap:done}});
+    t.after(()=>app.dom.window.close());const {doc,window:w}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const header=doc.querySelector('.header');
+    assert.ok(header.contains(doc.querySelector('#sync-info-button')));
+    assert.ok(header.contains(doc.querySelector('#refresh')));
+    assert.ok(doc.querySelector('.header-main').compareDocumentPosition(doc.querySelector('.sync-actions')) & w.Node.DOCUMENT_POSITION_FOLLOWING);
+    const page=()=>doc.querySelector('#breadcrumb-page').textContent, count=()=>doc.querySelector('#total-count').textContent;
+    assert.equal(page(),'功課');assert.equal(count(),'3 項');
+    doc.querySelector('#tab-reminders').click();assert.equal(page(),'提醒');assert.equal(count(),'2 項');
+    doc.querySelector('#tab-analysis').click();assert.equal(page(),'時間分析');assert.equal(count(),'2 項');
+    assert.match(doc.querySelector('#total-count').getAttribute('aria-label'),/未完成.*2/);
+    doc.querySelector('#tab-homework').click();
+    [...doc.querySelectorAll('#hw-list .hw-card')].find(el=>el.textContent.includes('Fictional A')).querySelector('.hw-checkbox').click();
+    doc.querySelector('#tab-analysis').click();assert.equal(count(),'1 項');
+    doc.querySelector('#date-accordion .date-btn[data-date-filter="TODAY"]').click();
+    assert.equal(page(),'時間分析');assert.equal(count(),'0 項');
+    doc.querySelector('#tab-reminders').click();assert.equal(page(),'提醒');assert.equal(count(),'1 項');
+    const stacked=doc.querySelector('input[name="view-mode"][value="stacked"]');
+    stacked.checked=true;stacked.dispatchEvent(new w.Event('change',{bubbles:true}));doc.querySelector('#tab-homework').click();
+    assert.equal(page(),'功課＋提醒');assert.equal(count(),'3 項');
+    assert.deepEqual(app.errors,[]);
+});
+
+test('calendar breadcrumb uses the visible monthly kind and count, with unknown for missing or incomplete data', async t=>{
+    let release;
+    const event='<div class="student-detention-event"><span class="status-scheduled">Fictional detention</span></div>';
+    const app=makePopup({now:new Date(2026,10,2,10),fetchOverride:async url=>{
+        const p=new URL(url),month=p.searchParams.get('month');
+        if(p.pathname.endsWith('detention-calendar.php')) {
+            if(month==='2026-11') await new Promise(resolve=>{release=resolve;});
+            const stated=month==='2026-12'?2:1;
+            const body=calendarFixtures.detention(month,{statedTotal:stated,cells:{2:event}});
+            return {ok:true,status:200,url,text:async()=>body};
+        }
+        if(p.pathname.endsWith('exam-calendar.php')) {
+            const body=calendarFixtures.quiz(month,{events:[
+                {day:2,subject:'MCED',title:'Fictional one',category:'Quiz · Core',author:'Added by fictional'},
+                {day:3,subject:'IAE',title:'Fictional two',category:'Quiz · Core',author:'Added by fictional'},
+                {day:4,subject:'Physics',title:'Fictional three',category:'Quiz · X3',author:'Added by fictional'}]});
+            return {ok:true,status:200,url,text:async()=>body};
+        }
+    }});t.after(()=>app.dom.window.close());const {doc,window:w}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const page=()=>doc.querySelector('#breadcrumb-page').textContent, count=()=>doc.querySelector('#total-count').textContent;
+    doc.querySelector('#tab-calendar').click();
+    assert.equal(page(),'月曆・留堂');assert.equal(count(),'--');assert.equal(doc.querySelector('#total-count').dataset.known,'false');
+    await waitFor(()=>release);release();await waitFor(()=>count()==='1 項');
+    assert.equal(doc.querySelector('#total-count').dataset.known,'true');
+    doc.querySelector('#calendar-next').click();assert.equal(count(),'--');
+    await waitFor(()=>doc.querySelector('.calendar-data-incomplete'));assert.equal(count(),'--');
+    assert.match(doc.querySelector('#total-count').getAttribute('aria-label'),/不完整/);
+    doc.querySelector('#calendar-quiz').click();assert.equal(page(),'月曆・小測');assert.equal(count(),'--');
+    await waitFor(()=>doc.querySelector('.calendar-agenda') && count()==='3 項');
+    change(w,doc.querySelector('#profile-x3'),'ICT');assert.equal(count(),'2 項');
+    assert.equal(doc.querySelectorAll('.calendar-agenda-item').length,2);
+    assert.deepEqual(app.errors,[]);
+});
+
+test('calendar breadcrumb handles cache, failed refresh and late replies without reporting a false zero', async t=>{
+    let delayDecember=true, releaseDecember, failNovember=false;
+    const one='<div class="student-detention-event"><span class="status-scheduled">Fictional detention</span></div>';
+    const app=makePopup({now:new Date(2026,10,2,10),fetchOverride:async url=>{
+        const p=new URL(url);if(!p.pathname.endsWith('detention-calendar.php'))return;
+        const month=p.searchParams.get('month');
+        if(month==='2026-12' && delayDecember)await new Promise(resolve=>{releaseDecember=resolve;});
+        if(month==='2026-12' || failNovember)return {ok:false,status:503,url,text:async()=>''};
+        return {ok:true,status:200,url,text:async()=>calendarFixtures.detention(month,{statedTotal:1,cells:{2:one}})};
+    }});t.after(()=>app.dom.window.close());const {doc}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const count=()=>doc.querySelector('#total-count').textContent;
+    doc.querySelector('#tab-calendar').click();assert.equal(count(),'--');await waitFor(()=>count()==='1 項');
+    doc.querySelector('#calendar-next').click();assert.equal(count(),'--');await waitFor(()=>releaseDecember);
+    doc.querySelector('#calendar-previous').click();assert.equal(count(),'1 項');
+    releaseDecember();await new Promise(resolve=>setTimeout(resolve,30));
+    assert.equal(doc.querySelector('#calendar-month').value,'2026-11');assert.equal(count(),'1 項');
+    delayDecember=false;doc.querySelector('#calendar-next').click();assert.equal(count(),'--');
+    await waitFor(()=>doc.querySelector('#calendar-status').classList.contains('is-error'));assert.equal(count(),'--');
+    doc.querySelector('#calendar-previous').click();assert.equal(count(),'1 項');
+    failNovember=true;doc.querySelector('#calendar-refresh').click();
+    await waitFor(()=>doc.querySelector('#calendar-status').classList.contains('is-error'));
+    assert.equal(count(),'1 項');assert.match(doc.querySelector('#calendar-status').textContent,/保留本次上一次資料/);
+    assert.deepEqual(app.errors,[]);
 });

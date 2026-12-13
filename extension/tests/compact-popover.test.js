@@ -37,3 +37,21 @@ test('destroy removes all document and element listeners',()=>{
     const p=make();p.popover.destroy();p.anchor.dispatchEvent(new p.w.Event('pointerenter'));
     assert.equal(p.panel.hidden,true);p.trigger.click();assert.equal(p.panel.hidden,true);p.dom.window.close();
 });
+
+test('Escape dismisses a hover-only panel without moving unrelated keyboard focus, and re-enter reopens it',()=>{
+    const p=make(),outside=p.d.querySelector('#outside');outside.focus();
+    p.anchor.dispatchEvent(new p.w.Event('pointerenter'));assert.equal(p.panel.hidden,false);
+    outside.dispatchEvent(new p.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    assert.equal(p.panel.hidden,true);assert.equal(p.d.activeElement,outside);
+    p.anchor.dispatchEvent(new p.w.Event('pointerleave'));
+    p.anchor.dispatchEvent(new p.w.Event('pointerenter'));assert.equal(p.panel.hidden,false);
+    p.popover.destroy();p.dom.window.close();
+});
+
+test('touch pointer does not hover; touch click opens, toggles and dismisses on an outside pointer',()=>{
+    const p=make(),touch=new p.w.Event('pointerenter');Object.defineProperty(touch,'pointerType',{value:'touch'});
+    p.anchor.dispatchEvent(touch);assert.equal(p.panel.hidden,true);
+    p.trigger.click();assert.equal(p.panel.hidden,false);p.trigger.click();assert.equal(p.panel.hidden,true);
+    p.trigger.click();p.d.querySelector('#outside').dispatchEvent(new p.w.MouseEvent('pointerdown',{bubbles:true}));
+    assert.equal(p.panel.hidden,true);p.popover.destroy();p.dom.window.close();
+});
