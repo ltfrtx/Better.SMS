@@ -64,9 +64,32 @@ test('existing API-only completion links back to a later unique HTML record',asy
     assert.equal(B.isCompleted(result.data.homeworkList[0],'homework',completed,decisions),true);
 });
 
-test('incomplete API date range falls back rather than asserting an empty result',async()=>{
-    const app=fixture();const result=await app.s.records('2026-11-01');
-    assert.equal(result.source,'html');assert.equal(result.fallback,true);assert.match(result.fallbackReason,/起始日期/);
+test('the API first day can be used but keeps its explicit unverified flag',async()=>{
+    const app=fixture();const result=await app.s.records(meta.from);
+    assert.equal(result.source,'api');assert.equal(result.fallback,false);assert.equal(result.data.unverifiedFirstDay,true);
+    assert.deepEqual(app.calls,['api:homework']);assert.match(result.notice,/帳號/);
+});
+
+test('HTML failure can still use the unverified API first day as a fallback',async()=>{
+    const app=fixture({preference:'html',htmlError:Error('FAKE_HTML_ERROR')});
+    const result=await app.s.records(meta.from);
+    assert.deepEqual(app.calls,['html:homework','api:homework']);
+    assert.equal(result.source,'api');assert.equal(result.fallback,true);assert.equal(result.data.unverifiedFirstDay,true);
+});
+
+test('dates before the API first day and at the API tail still fall back',async()=>{
+    for(const start of ['2026-10-31','2027-01-02','2027-01-03']){
+        const app=fixture();const result=await app.s.records(start);
+        assert.equal(result.source,'html');assert.equal(result.fallback,true);assert.match(result.fallbackReason,/起始日期/);
+    }
+});
+
+test('first-day access never bypasses completion safety or selected-end coverage',async()=>{
+    const completed=fixture({state:{completed:{'fictional-legacy-key':true},decisions:{}}});
+    const first=await completed.s.records(meta.from);
+    assert.equal(first.source,'html');assert.match(first.fallbackReason,/勾選/);
+    const tail=fixture();const second=await tail.s.records(meta.from,undefined,meta.to);
+    assert.equal(second.source,'html');assert.match(second.fallbackReason,/完整範圍/);
 });
 
 test('quiz follows priority but detention never contacts the API',async()=>{

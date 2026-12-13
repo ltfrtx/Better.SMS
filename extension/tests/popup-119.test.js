@@ -207,3 +207,132 @@ test('concurrent popup windows merge different completion edits under the shared
     await waitFor(()=>local.completedHomeworkMap&&local.completedHomeworkMap[oldHw]&&local.completedHomeworkMap[oldRem]);
     assert.equal(local.completedHomeworkMap[oldHw],true);assert.equal(local.completedHomeworkMap[oldRem],true);
 });
+
+test('first-day API result displays a persistent caution and preserves unique first-day completion aliases',async t=>{
+    const firstHw={...hw,id:51,handin_date:meta.from,details:'Fictional first-day work'};
+    const firstRem={...rem,id:52,handin_date:meta.from,details:'Fictional first-day reminder'};
+    const oldFirstHw='01/11/2026_Chinese Language_Fictional first-day work_DEMO';
+    const oldFirstRem='reminder:01/11/2026_English_Fictional first-day reminder_DEMO';
+    const oldRow=(row,content)=>({date:'01/11/2026',dateISO:meta.from,subject:row.subject,content,teacher:'DEMO',time:'15 分鐘'});
+    const app=makeApp({local:{[preferenceKey]:'api',savedState:{dateFilter:'ALL',fromDate:meta.from,motionStyle:'off'},
+        completedHomeworkMap:{[oldFirstHw]:true,[oldFirstRem]:true},
+        betterSmsHtmlReference119:{from:meta.from,homework:[oldRow(firstHw,firstHw.details)],reminders:[oldRow(firstRem,firstRem.details)]}},
+        session:{[tokenKey]:'FAKE_TOKEN'},handleRequest:async url=>{
+            if(url.includes('/api/v1/homework.php'))return response(url,{...meta,homework:[firstHw],reminders:[firstRem]});
+        }});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'API'));
+    assert.equal(app.local.recordsSchemaVersion,4,'boundary cache has its own downgrade-safe schema marker');
+    assert.equal(app.local.sourceStartDate,meta.from);assert.equal(app.local.sourceEndDate119,'2027-01-01');
+    assert.equal(app.doc.querySelector('#sync-message').hidden,false);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/API 首日資料可能不完整/);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/請與 SMS 網頁核對/);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/帳號是否屬同一班別/);
+    assert.match(app.doc.querySelector('#hw-list').textContent,/Fictional first-day work/);
+    assert.match(app.doc.querySelector('#reminder-list').textContent,/Fictional first-day reminder/);
+    assert.equal(app.doc.querySelector('#hw-list input.hw-checkbox').checked,true);
+    assert.equal(app.doc.querySelector('#reminder-list input.hw-checkbox').checked,true);
+    assert.equal(app.local.completedHomeworkMap[oldFirstHw],true);
+    assert.equal(app.local.completedHomeworkMap[oldFirstRem],true);
+    app.doc.querySelector('#tab-analysis').click();
+    assert.match(app.doc.querySelector('#analysis-content').textContent,/API 首日資料可能不完整/);
+    assert.deepEqual(app.errors,[]);
+});
+
+test('first-day empty API stays visibly unverified and never becomes a green confirmed zero',async t=>{
+    const app=makeApp({local:{[preferenceKey]:'api',savedState:{dateFilter:'ALL',fromDate:meta.from}},session:{[tokenKey]:'FAKE_TOKEN'},
+        handleRequest:async url=>url.includes('/api/v1/homework.php')?response(url,{...meta,homework:[],reminders:[]}):null});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'API'));
+    assert.equal(app.local.recordsSchemaVersion,4);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+    assert.match(app.doc.querySelector('#hw-list').textContent,/完整性未核實/);
+    assert.match(app.doc.querySelector('#reminder-list').textContent,/完整性未核實/);
+    assert.equal(app.doc.querySelector('.reminder-empty-success'),null);
+});
+
+test('first-day caveat survives a refresh in flight, both-source failure and popup reopen',async t=>{
+    let fail=false,release;
+    const local={[preferenceKey]:'api',savedState:{dateFilter:'ALL',fromDate:meta.from,motionStyle:'off'}};
+    const session={[tokenKey]:'FAKE_TOKEN'};
+    const handleRequest=async url=>{
+        if(fail && url.includes('/api/v1/homework.php')){
+            await new Promise(resolve=>{release=resolve;});return response(url,{},401);
+        }
+        if(fail && url.includes('/student/records.php'))return response(url,'fictional error',500);
+        return null;
+    };
+    const app=makeApp({local,session,handleRequest});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'API'));
+    assert.equal(local.recordsSchemaVersion,4);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+    fail=true;app.doc.querySelector('#refresh').click();await waitFor(()=>typeof release==='function');
+    assert.match(app.doc.querySelector('#sync-status').textContent,/同步中/);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+    release();await waitFor(()=>app.doc.querySelector('#sync-status').classList.contains('error'));
+    assert.equal(local.recordsSchemaVersion,4);assert.match(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/上次成功資料/);
+    app.dom.window.close();
+    const reopened=makeApp({local,session,handleRequest:async url=>{
+        if(url.includes('/api/v1/homework.php'))return response(url,{},401);
+        if(url.includes('/student/records.php'))return response(url,'fictional error',500);
+    }});
+    t.after(()=>reopened.dom.window.close());
+    await waitFor(()=>reopened.doc.querySelector('#sync-status').classList.contains('error'));
+    assert.equal(local.recordsSchemaVersion,4);assert.match(reopened.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+    assert.match(reopened.doc.querySelector('#hw-list').textContent,/Fictional reading/);
+});
+
+test('first-day caution remains visible alongside class conflict and clears after successful HTML sync',async t=>{
+    const app=makeApp({local:{[preferenceKey]:'api',savedState:{dateFilter:'ALL',fromDate:meta.from},
+        betterSmsApiReference119:{className:'OLD_FAKE_CLASS',homework:[],reminders:[]}},session:{[tokenKey]:'FAKE_TOKEN'}});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'API'));
+    assert.equal(app.local.recordsSchemaVersion,4);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/班別與舊對照不同/);
+    change(app.w,app.doc.querySelector('#sync-preference'),'html');await waitFor(()=>synced(app,'SMS'));
+    assert.equal(app.local.recordsSchemaVersion,2);
+    assert.doesNotMatch(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+});
+
+test('legacy schema 3 API cache remains readable after the upgrade without a false first-day flag',async t=>{
+    const cached={date:'2026-12-12',dateISO:'2026-12-12',subject:'Chinese Language',content:'Fictional cached record',teacher:'DEMO',apiSource:true,apiId:1,apiClassName:'DEMO-CLASS'};
+    const app=makeApp({local:{[preferenceKey]:'api',savedState:{dateFilter:'ALL',fromDate:'2026-12-10'},recordsSchemaVersion:3,
+        homeworkList:[cached],reminderList:[],sourceStartDate:'2026-12-10',sourceEndDate119:'2027-01-01',isSynced:true,
+        syncDiagnostics:{source:'api',status:'synced'}},session:{[tokenKey]:'FAKE_TOKEN'},handleRequest:async url=>{
+            if(url.includes('/api/v1/homework.php'))return response(url,{},401);
+            if(url.includes('/student/records.php'))return response(url,'fictional error',500);
+        }});
+    t.after(()=>app.dom.window.close());await waitFor(()=>app.doc.querySelector('#sync-status').classList.contains('error'));
+    assert.match(app.doc.querySelector('#hw-list').textContent,/Fictional cached record/);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/完整性尚未核實/);
+    assert.doesNotMatch(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+    assert.equal(app.local.recordsSchemaVersion,3);
+});
+
+test('default today equal to API first day no longer forces the SMS fallback',async t=>{
+    const today='2026-12-10';
+    const app=makeApp({local:{[preferenceKey]:'api',savedState:{dateFilter:'ALL',motionStyle:'off'}},session:{[tokenKey]:'FAKE_TOKEN'},
+        handleRequest:async url=>url.includes('/api/v1/homework.php')?response(url,{...meta,from:today,homework:[hw],reminders:[rem]}):null});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'API'));
+    assert.equal(app.local.sourceStartDate,today);assert.equal(app.local.recordsSchemaVersion,4);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+    assert.equal(app.calls.filter(call=>call.url.includes('/student/records.php')).length,0);
+});
+
+test('HTML failure to API first-day fallback displays both fallback and first-day warnings',async t=>{
+    const app=makeApp({local:{[preferenceKey]:'html',savedState:{dateFilter:'ALL',fromDate:meta.from}},session:{[tokenKey]:'FAKE_TOKEN'},
+        handleRequest:async url=>url.includes('/student/records.php')?response(url,'fictional error',500):null});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'API'));
+    assert.equal(app.local.recordsSchemaVersion,4);assert.equal(app.local[preferenceKey],'html');
+    assert.match(app.doc.querySelector('#sync-message').textContent,/改用 API/);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+});
+
+test('first-day API still falls back rather than bypass an unsafe legacy completion bridge',async t=>{
+    const legacy='fictional-old-completion-key';
+    const app=makeApp({local:{[preferenceKey]:'api',savedState:{dateFilter:'ALL',fromDate:meta.from},
+        completedHomeworkMap:{[legacy]:true}},session:{[tokenKey]:'FAKE_TOKEN'}});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'SMS'));
+    assert.equal(app.local.completedHomeworkMap[legacy],true);assert.equal(app.local.recordsSchemaVersion,2);
+    assert.match(app.doc.querySelector('#sync-message').textContent,/勾選/);
+    assert.doesNotMatch(app.doc.querySelector('#sync-message').textContent,/首日資料可能不完整/);
+});

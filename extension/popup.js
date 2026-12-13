@@ -6,7 +6,7 @@
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
     const BRIDGE = globalThis.BetterSMSCompletionBridge;
-    const VERSION = '1.19.0';
+    const VERSION = '1.19.1';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -33,7 +33,10 @@
         window.addEventListener('resize', fitAvailablePopupSpace);
     }, 120);
     const SCHEMA_VERSION = 2; // Existing HTML cache; retained for compatible updates.
-    const API_SCHEMA_VERSION = 3; // Older versions must not mistake API rows for HTML rows.
+    const API_SCHEMA_VERSION = 3; // API cache that excludes both boundary days.
+    // A distinct cache marker keeps 1.19.0 from displaying first-day records
+    // without the explicit warning introduced in 1.19.1 after a downgrade.
+    const API_FIRST_DAY_SCHEMA_VERSION = 4;
     const MOTION_SPEEDS = Object.freeze(['slow', 'normal', 'fast']);
     const MOTION_SPEED_LABELS = Object.freeze({ slow: '慢', normal: '中', fast: '快' });
     const DEFAULT_STATE = {
@@ -53,6 +56,7 @@
     let lastUpdated = '';
     let sourceStartDate = '';
     let sourceEndDate = '';
+    let apiFirstDayUnverified = false;
     let syncPreference = 'html';
     let htmlReference = null;
     let apiReference = null;
@@ -436,11 +440,13 @@
             : isFetching ? '正在同步，暫時使用上次成功資料。' :
                 lastSyncError ? '同步未成功，以下使用上次成功資料。' :
                     sourceEndDate ? `API 只列出已回傳的 ${sourceStartDate} 至 ${sourceEndDate} 資料，完整性尚未核實。` : '';
+        const firstDayWarning = cacheUsable && sourceEndDate && apiFirstDayUnverified
+            ? ' API 首日資料可能不完整，請與 SMS 網頁核對。' : '';
         globalThis.BetterSMSAnalysisUI.render($('analysis-content'), pending, {
             dataAvailable: cacheUsable,
             dataIncomplete: Boolean(sourceEndDate || missing),
             filterLabel: $('date-filter-summary').textContent,
-            syncMessage,
+            syncMessage: syncMessage + firstDayWarning,
             now: new Date()
         });
     }
@@ -594,11 +600,14 @@
         const fallback = !isFetching && !lastSyncError && diagnostics && diagnostics.fallback
             ? `${diagnostics.fallbackReason || '優先來源未能使用。'} 已改用 ${source}。` : '';
         const coverage = cacheUsable && selectedCoverageMissing() ? '目前資料未涵蓋完整所選日期。' : '';
+        const firstDayCaveat = cacheUsable && sourceEndDate && apiFirstDayUnverified
+            ? 'API 首日資料可能不完整，未列出不代表沒有；請與 SMS 網頁核對。' : '';
         const apiCaveat = cacheUsable && sourceEndDate
             ? `API 僅顯示 ${sourceStartDate} 至 ${sourceEndDate} 內已回傳的資料；完整性尚未核實，未列出不代表沒有。` : '';
         const bridgeNotice = !isFetching && !lastSyncError && diagnostics && diagnostics.notice || '';
-        // Validation, fallback, coverage and completion notices remain independent.
-        const message = [uiMessage, syncFailure, fallback, coverage, apiCaveat, bridgeNotice].filter(Boolean).join(' ');
+        // First-day caveat follows the cached data, including while syncing or
+        // after a failure; it must not disappear with the latest diagnostics.
+        const message = [uiMessage, syncFailure, fallback, coverage, firstDayCaveat, apiCaveat, bridgeNotice].filter(Boolean).join(' ');
         $('sync-message').textContent = message;
         $('sync-message').hidden = !message;
         $('sync-detail-status').textContent = message || (isFetching ? '正在同步資料。' :
@@ -628,7 +637,8 @@
         if (Object.prototype.hasOwnProperty.call(values, 'betterSmsHtmlReference119')) htmlReference = values.betterSmsHtmlReference119 || null;
         if (Object.prototype.hasOwnProperty.call(values, 'betterSmsApiReference119')) apiReference = values.betterSmsApiReference119 || null;
         if (Object.prototype.hasOwnProperty.call(values, 'recordsSchemaVersion')) {
-            cacheUsable = values.recordsSchemaVersion === SCHEMA_VERSION || values.recordsSchemaVersion === API_SCHEMA_VERSION;
+            apiFirstDayUnverified = values.recordsSchemaVersion === API_FIRST_DAY_SCHEMA_VERSION;
+            cacheUsable = values.recordsSchemaVersion === SCHEMA_VERSION || values.recordsSchemaVersion === API_SCHEMA_VERSION || apiFirstDayUnverified;
         }
         if (cacheUsable) {
             if (Array.isArray(values.homeworkList)) homework = values.homeworkList;
@@ -783,7 +793,8 @@
                 ...(data.diagnostics || {})
             };
             const values = {
-                recordsSchemaVersion: result.source === 'api' ? API_SCHEMA_VERSION : SCHEMA_VERSION,
+                recordsSchemaVersion: result.source === 'api'
+                    ? (data.unverifiedFirstDay ? API_FIRST_DAY_SCHEMA_VERSION : API_SCHEMA_VERSION) : SCHEMA_VERSION,
                 homeworkList: data.homeworkList, reminderList: data.reminderList,
                 sourceStartDate: data.sourceStartDate, sourceEndDate119: data.sourceEndDate || '',
                 lastUpdated: formatTime(now), lastUpdatedISO: now.toISOString(),

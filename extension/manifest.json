@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Better.SMS",
   "short_name": "BetterSMS",
-  "version": "1.19.0",
+  "version": "1.19.1",
   "description": "Better.SMS：選科篩選、功課、提醒、時間分析及月曆。",
   "permissions": [
     "activeTab",
@@ -42,7 +42,7 @@
       "run_at": "document_idle"
     }
   ],
-  "version_name": "BetterSMS 1.19",
+  "version_name": "BetterSMS 1.19.1",
   "background": {
     "service_worker": "tutorial-background.js"
   }

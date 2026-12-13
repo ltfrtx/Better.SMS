@@ -85,9 +85,13 @@
     function homework(body, requestedFrom) {
         const range = rangeOf(body);
         const from = dates.fromDateKey(requestedFrom) ? requestedFrom : '';
-        if (!from || from < range.first || from > range.last) {
+        // Homework and reminders may now include the API's first day, as an
+        // explicitly unverified boundary. Quiz coverage remains conservative.
+        // Never accept a date before the reported range or its unverified end.
+        if (!from || from < range.from || from > range.last) {
             throw failure('COVERAGE', 'API 未涵蓋要求的起始日期。');
         }
+        const unverifiedFirstDay = from === range.from;
         function convert(rows) {
             return validateRows(rows, body, 'handin_date').filter(item => item.date >= from && item.date <= range.last).map(({row, date}) => {
                 if (typeof row.details !== 'string' || !optionalText(row.teacher_code)) {
@@ -103,7 +107,7 @@
         }
         return {
             homeworkList: convert(body.homework), reminderList: convert(body.reminders),
-            sourceStartDate: from, sourceEndDate: range.last,
+            sourceStartDate: from, sourceEndDate: range.last, unverifiedFirstDay,
             apiClassName: body.class_name.trim(), sourceKind: 'api'
         };
     }

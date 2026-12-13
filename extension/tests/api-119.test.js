@@ -11,15 +11,35 @@ function hwBody() { return {...meta,homework:[clone(hw)],reminders:[clone(rem)]}
 function quizBody() { return {...meta,quizzes:[clone(q)]}; }
 const ok = (url, body) => ({url:String(url),ok:true,status:200,json:async()=>clone(body),headers:{get:()=>null}});
 
-test('homework conversion respects requested start and conservatively excludes boundary days',()=>{
+test('homework conversion still excludes boundary records when the requested start is interior',()=>{
     const body=hwBody();body.homework.push({...hw,id:103,handin_date:meta.from},{...hw,id:104,handin_date:meta.to});
     const data=API.homework(body,'2026-11-02');
     assert.equal(data.homeworkList.length,1);assert.equal(data.reminderList.length,1);
     assert.equal(data.sourceStartDate,'2026-11-02');assert.equal(data.sourceEndDate,'2027-01-01');
     assert.equal(data.homeworkList[0].dateISO,'2026-12-03');assert.equal(data.homeworkList[0].time,'25 分鐘');
     assert.equal(data.homeworkList[0].apiId,101);assert.equal(data.homeworkList[0].apiSource,true);
-    assert.throws(()=>API.homework(body,'2026-11-01'),e=>e.code==='COVERAGE');
+    assert.equal(data.unverifiedFirstDay,false);
+    assert.throws(()=>API.homework(body,'2026-10-31'),e=>e.code==='COVERAGE');
     assert.throws(()=>API.homework(body,'2027-01-02'),e=>e.code==='COVERAGE');
+    assert.throws(()=>API.homework(body,'2027-01-03'),e=>e.code==='COVERAGE');
+});
+
+test('API first-day homework and reminders are returned but explicitly marked unverified',()=>{
+    const body=hwBody();
+    body.homework.push({...hw,id:103,handin_date:meta.from,details:'Fictional first-day work'},
+        {...hw,id:104,handin_date:meta.to,details:'Fictional unverified tail'});
+    body.reminders.push({...rem,id:105,handin_date:meta.from,details:'Fictional first-day reminder'},
+        {...rem,id:106,handin_date:meta.to,details:'Fictional tail reminder'});
+    const data=API.homework(body,meta.from);
+    assert.equal(data.unverifiedFirstDay,true);assert.equal(data.sourceStartDate,meta.from);
+    assert.equal(data.sourceEndDate,'2027-01-01');
+    assert.ok(data.homeworkList.some(row=>row.dateISO===meta.from));
+    assert.ok(data.reminderList.some(row=>row.dateISO===meta.from));
+    assert.ok(data.homeworkList.every(row=>row.dateISO!==meta.to));
+    assert.ok(data.reminderList.every(row=>row.dateISO!==meta.to));
+    assert.throws(()=>API.homework({...body,has_more:true},meta.from),e=>e.code==='PAGINATION');
+    assert.throws(()=>API.homework({...body,homework:[{...hw,class_name:'OTHER_CLASS'}]},meta.from),e=>e.code==='STRUCTURE');
+    assert.throws(()=>API.homework({...body,to:'2026-11-02'},meta.from),e=>e.code==='COVERAGE');
 });
 
 test('empty API arrays stay empty and missing or invalid durations are not treated as zero',()=>{
@@ -129,4 +149,17 @@ test('explicit numeric, textual and total-page indicators cannot be mistaken for
         assert.throws(()=>API.homework({...hwBody(),...patch},'2026-11-02'),e=>e.code==='PAGINATION');
     }
     assert.doesNotThrow(()=>API.homework({...hwBody(),has_more:false,pagination:{total_pages:1,current_page:1}},'2026-11-02'));
+});
+
+test('first-day flag and excluded tail work across leap day and year boundaries',()=>{
+    for(const {from,to,last} of [
+        {from:'2028-02-29',to:'2028-03-03',last:'2028-03-02'},
+        {from:'2026-12-31',to:'2027-01-03',last:'2027-01-02'}
+    ]){
+        const body={...hwBody(),from,to,homework:[{...hw,handin_date:from}],reminders:[]};
+        const result=API.homework(body,from);
+        assert.equal(result.unverifiedFirstDay,true);assert.equal(result.sourceStartDate,from);assert.equal(result.sourceEndDate,last);
+        assert.equal(result.homeworkList[0].dateISO,from);
+        assert.throws(()=>API.homework(body,to),e=>e.code==='COVERAGE');
+    }
 });

@@ -1,4 +1,4 @@
-/* One real same-path/ID 1.18.2 Alpha -> 1.19 upgrade; fictional data only. */
+/* One real same-path/ID 1.18.2 Alpha -> 1.19.1 upgrade; fictional data only. */
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium}=require('playwright');
@@ -46,8 +46,8 @@ async function popup(i){const page=await i.context.newPage();await page.goto(`ch
  assert.equal(await page.locator('#reminder-list input.hw-checkbox').isChecked(),true);
  let before=await page.evaluate(()=>chrome.storage.local.get(null));assert.equal(before.recordsSchemaVersion,2);
  await i.context.close();i=null;
- copyFiles(target,ext);assert.equal(JSON.parse(fs.readFileSync(path.join(ext,'manifest.json'))).version,'1.19.0');
- i=await launch();assert.equal(i.id,oldId);assert.equal(await i.worker.evaluate(()=>chrome.runtime.getManifest().version),'1.19.0');
+ copyFiles(target,ext);assert.equal(JSON.parse(fs.readFileSync(path.join(ext,'manifest.json'))).version,'1.19.1');
+ i=await launch();assert.equal(i.id,oldId);assert.equal(await i.worker.evaluate(()=>chrome.runtime.getManifest().version),'1.19.1');
  page=await popup(i);assert.equal(await page.locator('#sync-setup').isVisible(),true);
  const after=await page.evaluate(()=>chrome.storage.local.get(null));
  for(const [key,value] of Object.entries(selected))assert.equal(after.savedState[key],value,`stored field ${key}`);
@@ -63,6 +63,6 @@ async function popup(i){const page=await i.context.newPage();await page.goto(`ch
  assert.equal(final.completedHomeworkMap[legacy],true);assert.equal(final.completedHomeworkMap[reminder],true);
  for(const [key,value] of Object.entries(selected))assert.equal(final.savedState[key],value,`retained ${key}`);
  assert.equal(final.betterSmsApiToken119,undefined);assert.equal((await page.evaluate(()=>chrome.storage.session.get(null))).betterSmsApiToken119,'FAKE_UPGRADE_TOKEN');
- console.log('PASS: one actual same-path and same-ID 1.18.2 Alpha → 1.19 update retains fictional Math/X choices, dates, motion, theme, future setting, homework and reminder ticks; matching API preserves both.');
+ console.log('PASS: one actual same-path and same-ID 1.18.2 Alpha → 1.19.1 update retains fictional Math/X choices, dates, motion, theme, future setting, homework and reminder ticks; matching API preserves both.');
  await i.context.close();i=null;
 }finally{if(i)await i.context.close();fs.rmSync(scratch,{recursive:true,force:true});}})().catch(error=>{console.error('1.19 upgrade failed:',error.stack||error);process.exitCode=1;});
