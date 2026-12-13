@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.16.1';
+    const VERSION = '1.17.0';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -38,7 +38,7 @@
         dateFilter: 'ALL', customDate: '', fromDate: '',
         mathGroup: 'ALL', x1: 'ALL', x2: 'ALL', x3: 'ALL',
         viewMode: 'tabs', activeTab: 'homework', theme: 'light',
-        motionStyle: 'slide', motionSpeed: 'normal'
+        motionStyle: 'slide', motionSpeed: 'normal', lowPerformance: false
     };
 
     let state = { ...DEFAULT_STATE };
@@ -90,6 +90,7 @@
         if (value.motionStyle === 'book') value.motionStyle = 'glass'; // Retired effect; preserve speed and other settings.
         if (!['glass', 'slide', 'fade', 'off'].includes(value.motionStyle)) value.motionStyle = 'slide';
         if (!['fast', 'normal', 'slow'].includes(value.motionSpeed)) value.motionSpeed = 'normal';
+        value.lowPerformance = value.lowPerformance === true;
         return value;
     }
 
@@ -195,8 +196,12 @@
             container.appendChild(empty);
             return;
         }
-        records.forEach(({ item, warning }) => {
-            const id = uniqueId(item, kind);
+        const rows = records.map(({ item, warning }, originalIndex) => ({ item, warning, originalIndex,
+            id: uniqueId(item, kind) }));
+        if (kind === 'homework') rows.sort((a, b) => Number(Boolean(completed[a.id])) - Number(Boolean(completed[b.id])) ||
+            a.originalIndex - b.originalIndex);
+        const rendered = [];
+        rows.forEach(({ item, warning, originalIndex, id }) => {
             const done = Boolean(completed[id]);
             const card = document.createElement('div');
             card.className = `hw-card${done ? ' completed' : ''}`;
@@ -214,10 +219,31 @@
                 <div class="footer"><span class="card-meta"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg><span>${escapeHtml(item.time || '未指定時間')}</span></span><span class="card-meta card-teacher"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="6.5" r="3"></circle><path d="M4.3 16.5c.4-3.1 2.4-4.8 5.7-4.8s5.3 1.7 5.7 4.8"></path></svg><span>老師：${escapeHtml(item.teacher || '無')}</span></span></div>`;
             const checkbox = card.querySelector('.hw-checkbox');
             checkbox.setAttribute('aria-label', `標記${kind === 'homework' ? '功課' : '提醒'}完成：${item.subject || ''} ${item.date || ''}`);
+            rendered.push({ id, originalIndex, card, checkbox });
             checkbox.addEventListener('change', () => {
                 if (checkbox.checked) completed[id] = true; else delete completed[id];
-                card.classList.toggle('completed', checkbox.checked);
-                card.querySelector('.completion-badge').hidden = !checkbox.checked;
+                // The legacy ID can be shared by identical records; keep every
+                // visible copy in sync with its one stored completion value.
+                for (const row of rendered) if (row.id === id) {
+                    row.checkbox.checked = checkbox.checked;
+                    row.card.classList.toggle('completed', checkbox.checked);
+                    row.card.querySelector('.completion-badge').hidden = !checkbox.checked;
+                }
+                if (kind === 'homework') {
+                    const focused = container.contains(document.activeElement) ? document.activeElement : null;
+                    const scrollTop = document.body.scrollTop;
+                    const sorted = rendered.slice().sort((a, b) => Number(Boolean(completed[a.id])) - Number(Boolean(completed[b.id])) ||
+                        a.originalIndex - b.originalIndex);
+                    // Reuse the live cards rather than rebuilding the list; keep
+                    // keyboard focus and the reader's scroll position stable.
+                    sorted.forEach((row, index) => {
+                        const current = container.children[index];
+                        if (current !== row.card) container.insertBefore(row.card, current || null);
+                    });
+                    if (focused && document.activeElement !== focused && focused.isConnected) focused.focus({ preventScroll:true });
+                    document.body.scrollTop = scrollTop;
+                    $('homework-sort-status').textContent = checkbox.checked ? '已完成功課已移至列表後方。' : '功課已移回未完成區。';
+                }
                 saveCompleted();
                 renderAnalysis();
             });
@@ -330,6 +356,8 @@
     }
 
     function renderMotionControls() {
+        document.documentElement.dataset.lowPerformance = String(state.lowPerformance);
+        $('low-performance').checked = state.lowPerformance;
         $('motion-style').value = state.motionStyle;
         if (subjectPicker) subjectPicker.refresh($('motion-style'));
         document.documentElement.dataset.motionStyle = state.motionStyle;
@@ -345,7 +373,8 @@
         $('motion-speed-value').textContent = MOTION_SPEED_LABELS[state.motionSpeed];
         $('motion-speed-control').classList.toggle('is-disabled', slider.disabled);
         const reduced = globalThis.BetterSMSMotion && globalThis.BetterSMSMotion.reducedMotion();
-        $('motion-status').textContent = state.motionStyle === 'off' ? '已關閉分頁、選單及新增介面動態。' :
+        $('motion-status').textContent = state.lowPerformance ? '低性能模式已開啟：動態暫停，玻璃外觀及原有設定保留。' :
+            state.motionStyle === 'off' ? '已關閉分頁、選單及新增介面動態。' :
             reduced ? '系統已設定減少動態效果。' : state.motionStyle === 'glass' ?
                 '介面動態共用速度；可拖動分頁或左右滑動內容。' : '分頁及介面動態共用速度，並跟隨系統的減少動態設定。';
     }
@@ -356,8 +385,9 @@
             style: state.motionStyle, speed: state.motionSpeed,
             direction: 1, id: 'better-sms-motion-preview'
         });
-        const labels = { glass: 'Liquid Glass', slide: '左右滑動', fade: '柔和淡入' };
-        $('motion-status').textContent = result.played ? `預覽：${labels[state.motionStyle]}。` :
+        const labels = { glass: '液態玻璃', slide: '左右滑動', fade: '柔和淡入' };
+        $('motion-status').textContent = state.lowPerformance ? '低性能模式已開啟：動態暫停，玻璃外觀及原有設定保留。' :
+            result.played ? `預覽：${labels[state.motionStyle]}。` :
             result.reason === 'off' ? '已關閉分頁、選單及新增介面動態。' :
             result.reason === 'reduced' ? '系統已設定減少動態效果。' : '這個瀏覽器未能播放預覽。';
     }
@@ -763,6 +793,17 @@
                 chooseTab(target, true);
             });
         }
+        $('low-performance').addEventListener('change', event => {
+            state.lowPerformance = event.target.checked;
+            // Apply the flag immediately, settle live disclosures, and cancel
+            // only our own in-flight animations. Saved style/speed stay intact.
+            document.documentElement.dataset.lowPerformance = String(state.lowPerformance);
+            if (state.lowPerformance) {
+                settleProfileMenu(); if (globalMotion) globalMotion.settle();
+                if (globalThis.BetterSMSMotion) globalThis.BetterSMSMotion.cancelOwnedAnimations();
+            }
+            saveState(); renderMotionControls();
+        });
         $('motion-style').addEventListener('change', event => {
             state.motionStyle = globalThis.BetterSMSMotion.validStyle(event.target.value);
             if (state.motionStyle === 'off') {
@@ -847,16 +888,6 @@
             }
             state.fromDate = date; expandForCurrentFilter(); saveState(); uiMessage = '';
             renderControls(); void syncRecords();
-        });
-        // Keep the original five-tap Easter egg.
-        let taps = 0, tapTimer = null, egg = false;
-        const tapTitle = () => {
-            taps += 1; clearTimeout(tapTimer); tapTimer = setTimeout(() => { taps = 0; }, 1800);
-            if (taps >= 5) { taps = 0; egg = !egg; $('brand-title').textContent = egg ? 'Fuck.SMS' : 'Better.SMS'; }
-        };
-        $('brand-title').addEventListener('click', tapTitle);
-        $('brand-title').addEventListener('keydown', event => {
-            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); tapTitle(); }
         });
     }
 

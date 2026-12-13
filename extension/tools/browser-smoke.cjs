@@ -14,7 +14,7 @@ const source = path.resolve(process.env.BETTERSMS_EXTENSION || path.join(__dirna
 const manifest = JSON.parse(fs.readFileSync(path.join(source,'manifest.json'),'utf8'));
 const version = manifest.version, versionName = manifest.version_name || version;
 const fixture = fs.readFileSync(path.join(source,'tests/fixtures/sms-synthetic.html'),'utf8');
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1161-smoke-'));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-117-smoke-'));
 const screens = process.env.BETTERSMS_SCREENSHOT_DIR || '';
 const oldExtensions = (process.env.BETTERSMS_OLD_EXTENSIONS || '').split(path.delimiter).filter(Boolean);
 const fixedDate = '2026-10-29';
@@ -268,7 +268,7 @@ async function verifyExistingFeatures(page) {
     await page.locator('#tutorial-layer').waitFor({state:'visible'});
     for(let i=0;i<6;i++)await page.locator('#tutorial-next').click();
     assert.equal(await page.locator('#tutorial-layer').isHidden(),true);
-    await clickTab(page,'homework');assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+    await clickTab(page,'homework');assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
 }
 async function pickerScreenshot(page,label) {
     if (!screens) return;
@@ -452,6 +452,23 @@ async function nativePopupProbe(context,worker,regularPage,id) {
         assert.ok(!setup.exceptionDetails);const p=setup.result.value;
         assert.equal(p.indicator,'true');assert.ok(p.width>=240&&p.width<=800&&p.height>=200&&p.height<=600);
         assert.ok(p.htmlWidth<=p.width+1);
+        // Exercise the original overlap inside the actual Chrome action popup,
+        // not just a regular extension tab. The extra fictional spacer makes
+        // scrolling possible independently of how many sample records exist.
+        const headerProbe=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {
+            const spacer=document.createElement('div');spacer.style.height='1500px';document.body.append(spacer);
+            const header=document.querySelector('.header'),title=document.querySelector('#brand-title'),sync=document.querySelector('#sync-info-button');
+            const bad=[];let overlaps=0;
+            for(let y=0;y<=90;y+=2){document.body.scrollTop=y;
+                const a=title.getBoundingClientRect(),b=sync.getBoundingClientRect(),x=Math.max(a.left,b.left)+2,h=Math.max(a.top,b.top)+2;
+                if(x<Math.min(a.right,b.right)&&h<Math.min(a.bottom,b.bottom)&&h>=0&&h<innerHeight){
+                    overlaps++;const upper=document.elementFromPoint(x,h);if(!upper||!header.contains(upper))bad.push(y);
+                }}
+            document.body.scrollTop=0;spacer.remove();
+            return {overlaps,bad,title:title.getAttribute('title')};})()`});
+        assert.ok(!headerProbe.exceptionDetails);assert.ok(headerProbe.result.value.overlaps>0,'native popup did not exercise overlap');
+        assert.deepEqual(headerProbe.result.value.bad,[],'sync controls covered native popup title');
+        assert.equal(headerProbe.result.value.title,'BetterSMS 1.17 BugFix');
         await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x,y:p.y,button:'none'});
         await command('Input.dispatchMouseEvent',{type:'mousePressed',x:p.x,y:p.y,button:'left',clickCount:1});
         for(let i=1;i<=5;i++) await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+(p.end-p.x)*i/5,y:p.y,button:'left',buttons:1});
@@ -554,7 +571,8 @@ async function mainBrowser() {
         const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
         await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
         assert.equal(await page.locator('#hw-list .hw-card').count(),2);
-        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),false);
+        assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
         assert.equal(await page.locator('#motion-style').inputValue(),'glass');
         assert.deepEqual(await page.locator('#motion-style option').evaluateAll(options=>options.map(o=>o.value)),['glass','slide','fade','off']);
         const lens=await page.evaluate(()=>{const p=document.querySelector('#liquid-glass-indicator'),m=document.querySelector('#liquid-glass-map');
@@ -565,14 +583,14 @@ async function mainBrowser() {
         const optical=await opticalProbe(page);
         console.log(`PASS: real capsule edge refraction on synthetic checkerboard (edge ${optical.edge.toFixed(2)}, center ${optical.center.toFixed(2)})`);
         await nativePopupProbe(context,worker,page,id);
-        console.log('PASS: real toolbar action popup, native pointer drag, glass date and subject selection');
+        console.log('PASS: real toolbar action popup, sticky header overlap, native pointer drag, glass date and subject selection');
         await clickTab(page,'homework');await dragTab(page,'homework','analysis');
         await dragTab(page,'analysis','calendar');await dragTab(page,'calendar','homework');
         console.log('PASS: liquid tab capsule follows pointer, stretches, snaps both directions and remains clickable');
         await dragContent(page,'left');await page.locator('#tab-reminders[aria-selected="true"]').waitFor();
         await touchSwipe(page,'right');await page.locator('#tab-homework[aria-selected="true"]').waitFor();
         await preserveTextSelection(page);await nestedScroller(page);
-        const cb=page.locator('#hw-list .hw-checkbox').first();assert.equal(await cb.isChecked(),true);await cb.click();assert.equal(await cb.isChecked(),false);
+        const cb=page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox');assert.equal(await cb.isChecked(),true);await cb.click();assert.equal(await cb.isChecked(),false);
         await cb.click();assert.equal(await cb.isChecked(),true);
         console.log('PASS: mouse/touch content swipes, nested horizontal scrolling and completion controls');
         await clickTab(page,'homework');const surface=await installSwipeSurface(page);
@@ -673,9 +691,9 @@ async function upgradeBrowser(oldExtension,index,style) {
             assert.equal(await next.locator(`#${id}-glass-trigger`).textContent(),
                 await next.locator(`#${id}`).evaluate(el=>el.options[el.selectedIndex].label));
         }
-        assert.equal(await next.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await next.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
         assert.equal(await next.locator('#reminder-list .hw-checkbox').first().isChecked(),true);
-        assert.equal(await next.locator('#hw-list .completion-badge').first().isVisible(),true);
+        assert.equal(await next.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.completion-badge').isVisible(),true);
         assert.equal(await next.locator('#reminder-list .completion-badge').first().isVisible(),true);
         const savedStyle=before.savedState?.motionStyle;
         assert.equal(await next.locator('#motion-style').inputValue(),savedStyle==='book'?'glass':savedStyle||'slide');
@@ -710,7 +728,7 @@ async function subjectAndCardsProbe(viewport={width:800,height:600}) {
         await clickTab(page,'homework');
         const cards=page.locator('#hw-list .hw-card');await cards.first().waitFor({state:'visible'});
         assert.equal(await cards.count(),2);
-        const finished=cards.first(),unfinished=cards.nth(1);
+        const finished=cards.filter({hasText:fictionalName}),unfinished=page.locator('#hw-list .hw-card:not(.completed)');
         assert.equal(await finished.locator('.hw-checkbox').isChecked(),true);
         const completeStyle=await finished.evaluate(el=>({opacity:getComputedStyle(el).opacity,
             content:getComputedStyle(el.querySelector('.content')).textDecorationLine,
@@ -806,7 +824,7 @@ async function subjectAndCardsProbe(viewport={width:800,height:600}) {
         assert.equal(reduced,false);await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await summary.click();
         await page.emulateMedia({reducedMotion:'no-preference'});
         await settings(page);await page.locator('input[name="theme"][value="dark"]').check();await closeSettings(page);
-        await clickTab(page,'homework');const darkCard=page.locator('#hw-list .hw-card').first();
+        await clickTab(page,'homework');const darkCard=page.locator('#hw-list .hw-card.completed');
         if(screens)await darkCard.screenshot({path:path.join(screens,'fictional-card-completed-dark.png')});
         await summary.scrollIntoViewIfNeeded();await summary.click();await trigger.click();await popup.waitFor({state:'visible'});await page.waitForTimeout(220);
         if(screens)await popup.screenshot({path:path.join(screens,'fictional-subject-options-dark.png')});
@@ -899,7 +917,7 @@ async function subjectTinyProbe() {
         let index=0;
         for(const old of oldExtensions){
             const v=JSON.parse(fs.readFileSync(path.join(old,'manifest.json'),'utf8')).version;
-            const cases=['1.14.0','1.15.0','1.16.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
+            const cases=['1.14.0','1.15.0','1.16.0','1.16.1'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
                 ['1.13.0','1.13.1'].includes(v)?['book']:[null];
             for(const style of cases)await upgradeBrowser(old,++index,style);
         }

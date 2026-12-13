@@ -11,7 +11,8 @@
     });
     const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';
     const OWN_ANIMATION_IDS = Object.freeze([
-        'better-sms-tab', 'better-sms-motion-preview', 'better-sms-click', 'better-sms-swipe-return'
+        'better-sms-tab', 'better-sms-motion-preview', 'better-sms-click', 'better-sms-swipe-return',
+        'better-sms-profile-menu'
     ]);
 
     // The removed book effect maps to glass for existing settings. Other stored
@@ -24,7 +25,15 @@
         return Object.prototype.hasOwnProperty.call(SPEEDS, value) ? value : 'normal';
     }
     function reducedMotion() {
-        return typeof root.matchMedia === 'function' && root.matchMedia(REDUCED_QUERY).matches;
+        const data = root.document && root.document.documentElement && root.document.documentElement.dataset;
+        return Boolean(data && data.lowPerformance === 'true') ||
+            (typeof root.matchMedia === 'function' && root.matchMedia(REDUCED_QUERY).matches);
+    }
+    function cancelOwnedAnimations() {
+        if (!root.document || typeof root.document.getAnimations !== 'function') return;
+        root.document.getAnimations().filter(animation => OWN_ANIMATION_IDS.includes(animation.id) ||
+            (typeof animation.id === 'string' && animation.id.startsWith('better-sms-ui-')))
+            .forEach(animation => animation.cancel());
     }
     function cancel(element, id) {
         if (!element || typeof element.getAnimations !== 'function') return;
@@ -112,13 +121,10 @@
         const preference = root.matchMedia(REDUCED_QUERY);
         if (preference && typeof preference.addEventListener === 'function') {
             preference.addEventListener('change', event => {
-                if (!event.matches || !root.document || typeof root.document.getAnimations !== 'function') return;
-                root.document.getAnimations().filter(animation => OWN_ANIMATION_IDS.includes(animation.id) ||
-                    (typeof animation.id === 'string' && animation.id.startsWith('better-sms-ui-')))
-                    .forEach(animation => animation.cancel());
+                if (event.matches) cancelOwnedAnimations();
             });
         }
     }
 
-    root.BetterSMSMotion = { STYLES, SPEEDS, validStyle, validSpeed, reducedMotion, cancel, play, playUI, cancelUIAnimations };
+    root.BetterSMSMotion = { STYLES, SPEEDS, validStyle, validSpeed, reducedMotion, cancel, play, playUI, cancelUIAnimations, cancelOwnedAnimations };
 })(globalThis);

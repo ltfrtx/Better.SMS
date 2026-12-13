@@ -171,3 +171,16 @@ test('mouse starts on selectable text leave the drag to native text selection', 
     assert.equal(choices.length,0);assert.equal(app.panel.dataset.swiping,undefined);
     app.nav.destroy();app.dom.window.close();
 });
+
+test('low performance keeps glass static during drags but gestures still switch tabs', () => {
+    const app=setup();const {d,w,pointer,pill,choices}=app;
+    d.documentElement.dataset.lowPerformance='true';app.nav.refresh({immediate:true});
+    const initial=pill.style.transform;
+    pointer(d.querySelector('#tab-homework'),'pointerdown',50,20);
+    pointer(w,'pointermove',150,20);app.advance(12);
+    assert.equal(pill.style.transform,initial,'indicator must not follow pointer frame by frame');
+    pointer(w,'pointerup',150,20);
+    assert.equal(choices.at(-1).name,'reminders');
+    assert.match(pill.style.transform,/100\.00px/);
+    app.nav.destroy();app.dom.window.close();
+});

@@ -8,7 +8,7 @@ const path=require('node:path');
 const {chromium}=require('playwright');
 const calendar=require('../tests/fixtures/calendar-synthetic.js');
 const source=path.resolve(process.env.BETTERSMS_EXTENSION||path.join(__dirname,'..'));
-const scratch=fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1161-refinements-'));
+const scratch=fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-117-refinements-'));
 const screens=process.env.BETTERSMS_REFINEMENT_SCREENSHOTS||'';
 const base=fs.readFileSync(path.join(source,'tests/fixtures/sms-synthetic.html'),'utf8');
 const initial={dateFilter:'ALL',fromDate:'2026-10-29',mathGroup:'Gp6',x1:'HIST',x2:'BIO',x3:'ICT',
@@ -126,11 +126,13 @@ async function main() {
 
         const hw=page.locator('#hw-list .hw-card'), reminders=page.locator('#reminder-list .hw-card');
         assert.equal(await hw.count(),2);assert.match(await page.locator('#hw-list').textContent(),/MCED.*IAE/s);
-        assert.equal(await hw.first().locator('.completion-badge').isHidden(),true);
-        await hw.first().locator('.hw-checkbox').check();
-        assert.equal(await hw.first().locator('.completion-badge').isVisible(),true);
-        assert.match(await hw.first().locator('.completion-badge').textContent(),/已完成/);
-        assert.equal(await hw.first().locator('.content').evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
+        const mcedHomework=hw.filter({hasText:'MCED'});
+        assert.equal(await mcedHomework.locator('.completion-badge').isHidden(),true);
+        await mcedHomework.locator('.hw-checkbox').check();
+        assert.equal(await mcedHomework.locator('.completion-badge').isVisible(),true);
+        assert.match(await mcedHomework.locator('.completion-badge').textContent(),/已完成/);
+        assert.equal(await mcedHomework.locator('.content').evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
+        assert.deepEqual(await hw.locator('.subject').allTextContents(),['IAE','MCED']);
         await clickTab(page,'analysis');assert.equal(await page.locator('#analysis-total').textContent(),'25 分鐘');
         assert.equal(await page.locator('#analysis-hero-note').count(),0);
         assert.ok(parseFloat(await page.locator('#analysis-finish-time').evaluate(el=>getComputedStyle(el).fontSize))>=30);
@@ -142,7 +144,7 @@ async function main() {
         assert.equal(await reminders.first().locator('.completion-badge').isVisible(),true);
         const saved=await stored(page);assert.equal(Object.keys(saved.completedHomeworkMap).length,2);
         assert.ok(Object.keys(saved.completedHomeworkMap).some(id=>id.startsWith('reminder:')));
-        await clickTab(page,'homework');await hw.first().locator('.hw-checkbox').uncheck();
+        await clickTab(page,'homework');await mcedHomework.locator('.hw-checkbox').uncheck();
 
         await page.locator('#profile-accordion > summary').click();
         await page.locator('#profile-math-glass-trigger').click();
@@ -237,5 +239,5 @@ async function tiny() {
         assert.deepEqual(app.errors,[]);console.log('PASS: 240×240 compact toolbar, date panel and keyboard-accessible motion selector');
     } finally {await context.close();}
 }
-(async()=>{try{await main();await tiny();console.log('ALL 1.16.1 REFINEMENT CHROMIUM CHECKS PASSED');}
+(async()=>{try{await main();await tiny();console.log('ALL REFINEMENT CHROMIUM CHECKS PASSED');}
     finally{fs.rmSync(scratch,{recursive:true,force:true});}})().catch(error=>{console.error('REFINEMENT CHECK FAILED:',error.stack||error.message);process.exitCode=1;});
