@@ -80,6 +80,7 @@ async function launch(extension, viewport = {width:800, height:600}) {
             return original.call(this, frames, timing);
         };
     });
+    context.__testProfileDir = dir;
     return context;
 }
 
@@ -105,11 +106,167 @@ async function settings(page) {
 async function closeSettings(page) {
     if (await page.locator('#settings-panel').isVisible()) await page.locator('#settings-close').click();
 }
+const speedPosition = {slow:'0', normal:'1', fast:'2'};
+async function setSpeed(page, speed) {
+    const value = speedPosition[speed];
+    assert.notEqual(value, undefined);
+    await page.locator('#motion-speed').evaluate((slider, position) => {
+        slider.value = position;
+        slider.dispatchEvent(new Event('input', {bubbles:true}));
+        slider.dispatchEvent(new Event('change', {bubbles:true}));
+    }, value);
+}
 async function waitSynced(page) { await page.locator('#sync-status.synced').waitFor({state:'visible', timeout:15000}); }
 async function screenshot(page, name) {
     if (!screens) return;
     fs.mkdirSync(screens, {recursive:true});
     await page.screenshot({path:path.join(screens, name), timeout:12000});
+}
+
+async function checkSpeedSlider(page) {
+    await settings(page);
+    await page.locator('#motion-style').selectOption('slide');
+    const slider = page.locator('#motion-speed');
+    await slider.scrollIntoViewIfNeeded();
+    await slider.focus();
+    for (const [key, position, speed, label] of [
+        ['Home','0','slow','慢'], ['ArrowRight','1','normal','中'], ['End','2','fast','快']
+    ]) {
+        await page.keyboard.press(key);
+        await stableStorage(page, {saved:{motionStyle:'slide', motionSpeed:speed}});
+        assert.equal(await slider.inputValue(),position);
+        assert.equal(await slider.getAttribute('aria-valuetext'),label);
+        assert.equal(await page.locator('#motion-speed-value').textContent(),label);
+    }
+    const r = await slider.boundingBox();
+    await page.mouse.move(r.x + r.width - 7, r.y + r.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(r.x + 7, r.y + r.height / 2, {steps:8});
+    await page.mouse.up();
+    await stableStorage(page, {saved:{motionStyle:'slide', motionSpeed:'slow'}});
+    assert.equal(await slider.inputValue(),'0');
+    await setSpeed(page,'normal');
+    await stableStorage(page, {saved:{motionStyle:'slide', motionSpeed:'normal'}});
+    await screenshot(page,'slider-light.png');
+    await closeSettings(page);
+    console.log('PASS: three-stop range responds to keyboard and dragging, announces speed and persists');
+}
+
+async function verifyProfileMenu(page) {
+    const scenarios = [
+        {width:800,height:600,theme:'light',style:'slide',speed:'normal',duration:320,name:'wide-light'},
+        {width:800,height:600,theme:'dark',style:'fade',speed:'fast',duration:180,name:'wide-dark'},
+        {width:320,height:480,theme:'dark',style:'book',speed:'slow',duration:520,name:'narrow-dark'}
+    ];
+    for (const item of scenarios) {
+        await page.setViewportSize({width:item.width,height:item.height});
+        await page.waitForTimeout(160);
+        await settings(page);
+        await page.locator(`input[name="theme"][value="${item.theme}"]`).check();
+        await page.locator('#motion-style').selectOption(item.style);
+        await setSpeed(page,item.speed);
+        await stableStorage(page,{saved:{motionStyle:item.style,motionSpeed:item.speed,theme:item.theme}});
+        if (item.name === 'narrow-dark') await screenshot(page,'slider-narrow-dark.png');
+        await closeSettings(page);
+        await page.evaluate(() => { document.body.scrollTop = 0; });
+        await page.locator('#profile-accordion > summary').scrollIntoViewIfNeeded();
+        const opening = await page.evaluate(async () => {
+            const details=document.querySelector('#profile-accordion'), summary=details.querySelector('summary'), panel=document.querySelector('#profile-menu');
+            summary.click();
+            const animation=panel.getAnimations().find(a=>a.id==='better-sms-profile-menu');
+            if (!animation) return {error:'no menu opening animation'};
+            animation.pause(); animation.currentTime=animation.effect.getTiming().duration/2;
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const r=panel.getBoundingClientRect(), b=summary.getBoundingClientRect(), select=document.querySelector('#profile-math'), sr=select.getBoundingClientRect();
+            const hit=document.elementFromPoint(sr.left+sr.width/2,sr.top+sr.height/2);
+            return {duration:animation.effect.getTiming().duration,frames:animation.effect.getKeyframes(),
+                open:details.open,expanded:summary.getAttribute('aria-expanded'),inert:panel.hasAttribute('inert'),
+                left:r.left,right:r.right,top:r.top,buttonBottom:b.bottom,width:innerWidth,
+                hit:hit===select || select.contains(hit),opacity:Number(getComputedStyle(panel).opacity),transform:getComputedStyle(panel).transform};
+        });
+        assert.ok(!opening.error,opening.error); assert.equal(opening.duration,item.duration);
+        assert.equal(opening.open,true); assert.equal(opening.expanded,'true'); assert.equal(opening.inert,false);
+        assert.equal(Number(opening.frames[0].opacity),0); assert.equal(Number(opening.frames.at(-1).opacity),1);
+        assert.match(opening.frames[0].transform,/translateY/);
+        assert.ok(opening.opacity > 0 && opening.opacity < 1); assert.notEqual(opening.transform,'none');
+        assert.ok(opening.left>=-1 && opening.right<=opening.width+1,`menu exceeds ${item.name} viewport`);
+        assert.ok(opening.top>=opening.buttonBottom-1,`menu overlaps its button in ${item.name}`);
+        assert.equal(opening.hit,true,'real menu control not clickable while opening');
+        await screenshot(page,`menu-${item.name}-mid.png`);
+        await page.locator('#profile-math').selectOption('Gp2');
+        await stableStorage(page,{saved:{mathGroup:'Gp2'}});
+        await page.locator('#profile-math').selectOption('ALL');
+        await stableStorage(page,{saved:{mathGroup:'ALL'}});
+        const closing = await page.evaluate(async () => {
+            const details=document.querySelector('#profile-accordion'), summary=details.querySelector('summary'), panel=document.querySelector('#profile-menu');
+            panel.getAnimations().filter(a=>a.id==='better-sms-profile-menu').forEach(a=>a.finish());
+            summary.click();
+            const animation=panel.getAnimations().find(a=>a.id==='better-sms-profile-menu' && a.playState!=='idle');
+            if (!animation) return {error:'no menu closing animation'};
+            animation.pause(); animation.currentTime=animation.effect.getTiming().duration/2;
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const r=panel.getBoundingClientRect(), hit=document.elementFromPoint(r.left+r.width/2,r.top+Math.min(r.height/2,40));
+            return {duration:animation.effect.getTiming().duration,frames:animation.effect.getKeyframes(),open:details.open,
+                expanded:summary.getAttribute('aria-expanded'),inert:panel.hasAttribute('inert'),ariaHidden:panel.getAttribute('aria-hidden'),
+                pointer:getComputedStyle(panel).pointerEvents,hitInside:panel.contains(hit)};
+        });
+        assert.ok(!closing.error,closing.error); assert.equal(closing.duration,item.duration);
+        assert.equal(Number(closing.frames.at(-1).opacity),0);
+        assert.equal(closing.open,true); assert.equal(closing.expanded,'false');
+        assert.equal(closing.inert,true); assert.equal(closing.ariaHidden,'true');
+        assert.equal(closing.pointer,'none'); assert.equal(closing.hitInside,false);
+        await page.evaluate(() => document.querySelector('#profile-menu').getAnimations().filter(a=>a.id==='better-sms-profile-menu').forEach(a=>a.finish()));
+        await page.waitForFunction(()=>!document.querySelector('#profile-accordion').open && !document.querySelector('#profile-menu').hasAttribute('inert'));
+    }
+    await page.setViewportSize({width:800,height:600});
+    await page.waitForTimeout(160);
+    await settings(page); await page.locator('input[name="theme"][value="light"]').check();
+    await page.locator('#motion-style').selectOption('slide'); await setSpeed(page,'slow'); await closeSettings(page);
+    const reversal = await page.evaluate(() => {
+        const details=document.querySelector('#profile-accordion'), summary=details.querySelector('summary'), panel=document.querySelector('#profile-menu');
+        summary.click(); const first=panel.getAnimations().find(a=>a.id==='better-sms-profile-menu'); first.pause(); first.currentTime=100;
+        summary.click(); const second=panel.getAnimations().find(a=>a.id==='better-sms-profile-menu' && a.playState!=='idle'); second.pause(); second.currentTime=90;
+        summary.click(); const third=panel.getAnimations().find(a=>a.id==='better-sms-profile-menu' && a.playState!=='idle');
+        const result={first:first.playState,second:second.playState,third:third.playState,open:details.open,
+            expanded:summary.getAttribute('aria-expanded'),inert:panel.hasAttribute('inert')};
+        third.finish(); return result;
+    });
+    assert.deepEqual(reversal,{first:'idle',second:'idle',third:'running',open:true,expanded:'true',inert:false});
+    await page.waitForFunction(()=>!document.querySelector('#profile-menu').getAnimations().some(a=>a.id==='better-sms-profile-menu'));
+    await page.locator('#profile-accordion > summary').focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#profile-accordion > summary').getAttribute('aria-expanded'),'false');
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('#profile-accordion > summary').getAttribute('aria-expanded'),'true');
+    await page.evaluate(() => document.querySelector('#profile-menu').getAnimations().filter(a=>a.id==='better-sms-profile-menu').forEach(a=>a.finish()));
+    await page.waitForFunction(()=>!document.querySelector('#profile-menu').getAnimations().some(a=>a.id==='better-sms-profile-menu'));
+    await page.locator('#profile-accordion > summary').click();
+    await page.evaluate(() => document.querySelector('#profile-menu').getAnimations().filter(a=>a.id==='better-sms-profile-menu').forEach(a=>a.finish()));
+    await page.waitForFunction(()=>!document.querySelector('#profile-accordion').open);
+
+    await settings(page); await page.locator('#motion-style').selectOption('off'); await closeSettings(page);
+    const off=await page.evaluate(()=>{ const d=document.querySelector('#profile-accordion'), s=d.querySelector('summary'), p=document.querySelector('#profile-menu');
+        s.click(); const open=d.open, count=p.getAnimations().filter(a=>a.id==='better-sms-profile-menu').length;
+        s.click(); return {open,count,closed:!d.open}; });
+    assert.deepEqual(off,{open:true,count:0,closed:true});
+
+    await settings(page); await page.locator('#motion-style').selectOption('slide'); await setSpeed(page,'slow'); await closeSettings(page);
+    await page.evaluate(()=>{ const s=document.querySelector('#profile-accordion > summary'), p=document.querySelector('#profile-menu');
+        s.click(); const a=p.getAnimations().find(x=>x.id==='better-sms-profile-menu'); a.pause(); a.currentTime=120; });
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>document.querySelector('#profile-accordion').open &&
+        !document.querySelector('#profile-menu').getAnimations().some(a=>a.id==='better-sms-profile-menu'));
+    const reduced=await page.evaluate(()=>{ const d=document.querySelector('#profile-accordion'),s=d.querySelector('summary'),p=document.querySelector('#profile-menu');
+        s.click(); const closed=!d.open; s.click(); return {closed,open:d.open,count:p.getAnimations().filter(a=>a.id==='better-sms-profile-menu').length}; });
+    assert.deepEqual(reduced,{closed:true,open:true,count:0});
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.locator('#profile-accordion > summary').click();
+    await page.evaluate(()=>{ const a=document.querySelector('#profile-menu').getAnimations().find(x=>x.id==='better-sms-profile-menu'); a.pause(); a.currentTime=120; });
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>!document.querySelector('#profile-accordion').open &&
+        !document.querySelector('#profile-menu').getAnimations().some(a=>a.id==='better-sms-profile-menu'));
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    console.log('PASS: profile menu opening/closing at three speeds, light/dark/narrow, rapid reversal, keyboard, off and reduced motion');
 }
 
 async function completeTutorial(page) {
@@ -161,11 +318,21 @@ async function nativePopupProbe(context, worker, regularPage, id) {
             const button = document.querySelector('#settings-button'); button.click();
             const settings = document.querySelector('#settings-panel'); const r = settings.getBoundingClientRect();
             const before = {width:innerWidth,height:innerHeight,htmlWidth:document.documentElement.scrollWidth,
-                open:!settings.hidden,left:r.left,right:r.right,hasControls:!!document.querySelector('#motion-style') && !!document.querySelector('#motion-speed')};
+                open:!settings.hidden,left:r.left,right:r.right,hasControls:!!document.querySelector('#motion-style') && !!document.querySelector('#motion-speed'),speedType:document.querySelector('#motion-speed').type};
             const style = document.querySelector('#motion-style'), speed = document.querySelector('#motion-speed');
             style.value = 'book'; style.dispatchEvent(new Event('change', {bubbles:true}));
-            speed.value = 'slow'; speed.dispatchEvent(new Event('change', {bubbles:true}));
+            speed.value = '0'; speed.dispatchEvent(new Event('input', {bubbles:true}));
             document.querySelector('#settings-close').click();
+            const summary = document.querySelector('#profile-accordion > summary'), menu = document.querySelector('#profile-menu');
+            summary.click();
+            const menuOpen = menu.getAnimations().find(a => a.id === 'better-sms-profile-menu');
+            before.menuDuration = menuOpen && menuOpen.effect.getTiming().duration;
+            before.menuExpanded = summary.getAttribute('aria-expanded');
+            if (menuOpen) menuOpen.finish();
+            summary.click();
+            const menuClose = menu.getAnimations().find(a => a.id === 'better-sms-profile-menu' && a.playState !== 'idle');
+            before.menuCloseDuration = menuClose && menuClose.effect.getTiming().duration;
+            if (menuClose) menuClose.finish();
             setTimeout(() => {
                 document.querySelector('#tab-analysis').click();
                 const panel = document.querySelector('#analysis-section');
@@ -191,6 +358,8 @@ async function nativePopupProbe(context, worker, regularPage, id) {
         assert.ok(!result.error, result.error);
         assert.ok(result.width >= 240 && result.width <= 800 && result.height >= 200 && result.height <= 600);
         assert.equal(result.open, true); assert.equal(result.hasControls, true);
+        assert.equal(result.speedType,'range'); assert.equal(result.menuExpanded,'true');
+        assert.equal(result.menuDuration,520); assert.equal(result.menuCloseDuration,520);
         assert.ok(result.left >= -1 && result.right <= result.width + 1);
         assert.ok(result.htmlWidth <= result.width + 1, 'native popup has horizontal overflow');
         assert.equal(result.selected, 'true'); assert.equal(result.duration, 520);
@@ -339,8 +508,8 @@ async function mainBrowser() {
         await page.reload(); await waitSynced(page);
         assert.equal(await page.locator('#hw-list .hw-card').count(), 2);
         assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(), true);
-        assert.equal(await page.locator('#motion-style').inputValue(), 'book');
-        assert.equal(await page.locator('#motion-speed').inputValue(), 'normal');
+        assert.equal(await page.locator('#motion-style').inputValue(), 'slide');
+        assert.equal(await page.locator('#motion-speed').inputValue(), '1');
         await nativePopupProbe(context, worker, page, id);
         console.log('PASS: real toolbar popup, fresh six-step tutorial and fictional completion');
 
@@ -365,11 +534,14 @@ async function mainBrowser() {
         await page.locator('#tab-homework').click();
         console.log('PASS: both date summaries stay fixed on press, expand and share filter state');
 
+        await checkSpeedSlider(page);
+        await verifyProfileMenu(page);
+
         // Inspect real in-page animation frames with fictional records. The
         // native toolbar action is separately exercised by nativePopupProbe.
         await settings(page);
         await page.locator('#motion-style').selectOption('book');
-        await page.locator('#motion-speed').selectOption('slow');
+        await setSpeed(page,'slow');
         await closeSettings(page);
         await verifyCurlFrames(page,'homework','analysis','analysis-section','forward','wide-light-forward');
         await verifyCurlFrames(page,'analysis','homework','homework-section','backward','wide-light-backward');
@@ -386,13 +558,17 @@ async function mainBrowser() {
 
         await settings(page);
         assert.deepEqual(await page.locator('#motion-style option').allTextContents(), ['翻書頁','左右滑動','柔和淡入','關閉']);
-        assert.deepEqual(await page.locator('#motion-speed option').allTextContents(), ['快','中','慢']);
+        const slider = page.locator('#motion-speed');
+        assert.equal(await slider.getAttribute('type'),'range');
+        assert.equal(await slider.getAttribute('min'),'0'); assert.equal(await slider.getAttribute('max'),'2');
+        assert.equal(await slider.getAttribute('step'),'1');
+        assert.deepEqual(await page.locator('.motion-speed-marks span').allTextContents(), ['慢','中','快']);
         const durations = {fast:180,normal:320,slow:520};
         for (const style of ['book','slide','fade']) {
             for (const [speed,duration] of Object.entries(durations)) {
                 await settings(page);
                 await page.locator('#motion-style').selectOption(style);
-                await page.locator('#motion-speed').selectOption(speed);
+                await setSpeed(page,speed);
                 await stableStorage(page, {saved:{motionStyle:style,motionSpeed:speed}});
                 const preview = await page.evaluate(() => {
                     document.querySelector('#motion-preview-button').click();
@@ -427,7 +603,7 @@ async function mainBrowser() {
                 await stableStorage(page, {saved:{motionStyle:style,motionSpeed:speed,activeTab:'homework'}});
                 await page.reload(); await waitSynced(page);
                 assert.equal(await page.locator('#motion-style').inputValue(),style);
-                assert.equal(await page.locator('#motion-speed').inputValue(),speed);
+                assert.equal(await page.locator('#motion-speed').inputValue(),speedPosition[speed]);
                 assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
             }
             console.log(`PASS: ${style}, three speeds, both directions, preview and saved settings`);
@@ -442,12 +618,12 @@ async function mainBrowser() {
         await stableStorage(page, {saved:{motionStyle:'off',motionSpeed:'slow',activeTab:'reminders'}});
         await page.reload(); await waitSynced(page);
         assert.equal(await page.locator('#motion-style').inputValue(),'off');
-        assert.equal(await page.locator('#motion-speed').inputValue(),'slow');
+        assert.equal(await page.locator('#motion-speed').inputValue(),'0');
         console.log('PASS: transition off persists while button feedback remains');
 
         await settings(page);
         await page.locator('#motion-style').selectOption('book');
-        await page.locator('#motion-speed').selectOption('slow');
+        await setSpeed(page,'slow');
         await closeSettings(page);
         await page.evaluate(() => document.querySelector('#tab-homework').click());
         const beforeReduce = await clickAndInspect(page,'#tab-reminders','reminders-section',true);
@@ -484,10 +660,11 @@ async function mainBrowser() {
             ['calendar','reminders','analysis','homework'].forEach(name => document.getElementById(`tab-${name}`).click());
             const ids = ['lists-panel','homework-section','reminders-section','analysis-section','calendar-section'];
             return { selected:document.querySelector('[role="tab"][aria-selected="true"]').id,
-                active:ids.flatMap(id => document.getElementById(id).getAnimations().filter(a=>a.id==='better-sms-tab').map(()=>id)) };
+                active:ids.flatMap(id => document.getElementById(id).getAnimations().filter(a=>a.id==='better-sms-tab').map(()=>id)),
+                overlays:document.querySelectorAll('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]').length };
         });
         assert.equal(rapid.selected,'tab-homework'); assert.deepEqual(rapid.active,['homework-section']);
-        assert.equal(await page.locator('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]').count(),1);
+        assert.equal(rapid.overlays,1, 'exactly one curl overlay should exist at the time of rapid switching');
         await page.locator('#tab-homework').focus(); await page.keyboard.press('ArrowRight');
         assert.equal(await page.locator('#tab-reminders').getAttribute('aria-selected'),'true');
         assert.equal(await page.evaluate(() => document.activeElement.id),'tab-reminders');
@@ -537,13 +714,13 @@ async function mainBrowser() {
         });
         assert.equal(narrow.width,320); assert.ok(narrow.left>=-1 && narrow.right<=321); assert.ok(narrow.root<=321);
         await page.locator('#motion-style').selectOption('slide');
-        await page.locator('#motion-speed').selectOption('fast');
+        await setSpeed(page,'fast');
         await stableStorage(page, {saved:{motionStyle:'slide',motionSpeed:'fast'}});
         await screenshot(page,'settings-narrow.png');
         await closeSettings(page);
         await page.setViewportSize({width:800,height:600}); await page.reload(); await waitSynced(page);
         assert.equal(await page.locator('#motion-style').inputValue(),'slide');
-        assert.equal(await page.locator('#motion-speed').inputValue(),'fast');
+        assert.equal(await page.locator('#motion-speed').inputValue(),'2');
         console.log('PASS: light/dark, narrow settings layout and preference persistence');
 
         await settings(page); await page.locator('#tutorial-replay').click();
@@ -559,7 +736,7 @@ async function mainBrowser() {
         // shorter tab is selected. Test geometry after that layout change too.
         await settings(page);
         await page.locator('#motion-style').selectOption('book');
-        await page.locator('#motion-speed').selectOption('slow');
+        await setSpeed(page,'slow');
         await closeSettings(page);
         await page.evaluate(() => document.getElementById('tab-homework').click());
         await page.evaluate(() => new Promise(resolve => chrome.storage.local.get(['homeworkList'], result => {
@@ -589,7 +766,7 @@ async function mainBrowser() {
         assert.equal(await page.locator('[data-better-sms-book-overlay]').count(),0);
         assert.deepEqual(errors,[]);
         console.log(`PASS: 200 fictional records, scroll-clamped transition and cleanup (${Math.round(longList.elapsed)} ms synchronous)`);
-    } finally { await context.close(); }
+    } finally { await context.close(); fs.rmSync(context.__testProfileDir,{recursive:true,force:true}); }
 }
 
 async function upgradeBrowser(oldExtension, index) {
@@ -605,7 +782,10 @@ async function upgradeBrowser(oldExtension, index) {
         const id = await item.getAttribute('id'); assert.ok(id);
         const page = await context.newPage(); await page.goto(`chrome-extension://${id}/popup.html`);
         const oldState = {...originalState, mathGroup:'Gp6', viewMode:'stacked', theme:'dark'};
-        if (oldVersion === '1.13.0') { oldState.motionStyle = 'book'; oldState.motionSpeed = 'slow'; }
+        if (['1.13.0','1.13.1'].includes(oldVersion)) {
+            const alternative = oldExtension.includes('1131-fade');
+            oldState.motionStyle = alternative ? 'fade' : 'book'; oldState.motionSpeed = alternative ? 'fast' : 'slow';
+        }
         const seed = {savedState:oldState, completedHomeworkMap:{[completedId]:true}};
         if (oldVersion !== '1.10.1') seed.betterSmsTutorialV1 = 'done';
         await page.evaluate(seed => chrome.storage.local.set(seed),seed);
@@ -632,10 +812,10 @@ async function upgradeBrowser(oldExtension, index) {
         assert.equal(await updatedPage.locator('#hw-list .hw-checkbox').first().isChecked(),true);
         assert.equal(await updatedPage.locator('#tutorial-layer').isHidden(),true);
         assert.notEqual(after.betterSmsTutorialV1,'pending');
-        assert.equal(await updatedPage.locator('#motion-style').inputValue(),'book');
-        assert.equal(await updatedPage.locator('#motion-speed').inputValue(),oldVersion === '1.13.0' ? 'slow' : 'normal');
+        assert.equal(await updatedPage.locator('#motion-style').inputValue(),oldState.motionStyle || 'slide');
+        assert.equal(await updatedPage.locator('#motion-speed').inputValue(),speedPosition[oldState.motionSpeed || 'normal']);
         console.log(`PASS: Chrome same-ID update ${oldVersion} → ${version}, settings and completion preserved`);
-    } finally { await context.close(); }
+    } finally { await context.close(); fs.rmSync(context.__testProfileDir,{recursive:true,force:true}); }
 }
 
 (async () => {

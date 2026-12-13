@@ -772,8 +772,8 @@ test('motion settings preview and save without altering profile, date or complet
     t.after(() => app.dom.window.close());
     const { window:w, doc:d, store } = app;
     await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(d.querySelector('#motion-style').value, 'book');
-    assert.equal(d.querySelector('#motion-speed').value, 'normal');
+    assert.equal(d.querySelector('#motion-style').value, 'slide');
+    assert.equal(d.querySelector('#motion-speed').value, '1');
     assert.equal(d.documentElement.dataset.theme, 'dark');
     const animations = [], byElement = new WeakMap();
     w.Element.prototype.getAnimations = function() { return (byElement.get(this) || []).filter(a => !a.canceled); };
@@ -784,7 +784,7 @@ test('motion settings preview and save without altering profile, date or complet
         return animation;
     };
     change(w, d.querySelector('#motion-style'), 'slide');
-    change(w, d.querySelector('#motion-speed'), 'slow');
+    change(w, d.querySelector('#motion-speed'), '0');
     assert.equal(animations.at(-1).element.id, 'motion-preview-card');
     assert.equal(animations.at(-1).timing.duration, 520);
     assert.match(animations.at(-1).frames[0].transform, /translateX/);
@@ -801,7 +801,7 @@ test('motion settings preview and save without altering profile, date or complet
     }
     assert.deepEqual(store.completedHomeworkMap, completion);
     change(w, d.querySelector('#motion-style'), 'fade');
-    change(w, d.querySelector('#motion-speed'), 'fast');
+    change(w, d.querySelector('#motion-speed'), '2');
     await waitFor(() => store.savedState.motionStyle === 'fade' && store.savedState.motionSpeed === 'fast');
     assert.equal(d.querySelector('#motion-speed').disabled, false);
     d.querySelector('#tab-reminders').click();
@@ -820,8 +820,134 @@ test('invalid stored motion values fall back without clearing other preferences'
     const app = makePopup({ store:{ savedState:{ motionStyle:'bogus', motionSpeed:'bad', theme:'dark', viewMode:'stacked' } } });
     t.after(() => app.dom.window.close());
     await waitFor(() => app.doc.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(app.doc.querySelector('#motion-style').value, 'book');
-    assert.equal(app.doc.querySelector('#motion-speed').value, 'normal');
+    assert.equal(app.doc.querySelector('#motion-style').value, 'slide');
+    assert.equal(app.doc.querySelector('#motion-speed').value, '1');
     assert.equal(app.doc.documentElement.dataset.theme, 'dark');
     assert.equal(app.doc.querySelector('input[name="view-mode"][value="stacked"]').checked, true);
+});
+
+
+test('three-stop speed slider is accessible, saves string values on input, and preserves unrelated data', async t => {
+    const saved = { motionStyle:'fade', motionSpeed:'slow', mathGroup:'ALL', x1:'ALL', x2:'ALL', x3:'ALL', futureFlag:'unchanged' };
+    const completion = { 'fictional-completion-id':true };
+    const app = makePopup({ store:{savedState:saved, completedHomeworkMap:completion} });
+    t.after(() => app.dom.window.close());
+    const { window:w, doc:d, store } = app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    const slider = d.querySelector('#motion-speed');
+    assert.equal(slider.type, 'range');
+    assert.equal(slider.min, '0'); assert.equal(slider.max, '2'); assert.equal(slider.step, '1');
+    assert.equal(d.querySelector('label[for="motion-speed"]').textContent.includes('速度'), true);
+    assert.equal(d.querySelector('.motion-speed-marks').textContent, '慢中快');
+    for (const [position, speed, label, progress] of [['0','slow','慢','0%'], ['1','normal','中','50%'], ['2','fast','快','100%']]) {
+        slider.value = position;
+        slider.dispatchEvent(new w.Event('input', {bubbles:true}));
+        slider.dispatchEvent(new w.Event('change', {bubbles:true}));
+        await waitFor(() => store.savedState.motionSpeed === speed);
+        assert.equal(slider.value, position);
+        assert.equal(slider.getAttribute('aria-valuetext'), label);
+        assert.equal(d.querySelector('#motion-speed-value').textContent, label);
+        assert.equal(slider.style.getPropertyValue('--motion-progress'), progress);
+    }
+    assert.equal(store.savedState.motionStyle, 'fade');
+    assert.equal(store.savedState.futureFlag, 'unchanged');
+    assert.deepEqual(store.completedHomeworkMap, completion);
+    assert.deepEqual(app.errors, []);
+});
+
+test('new default is slide and medium without overwriting any existing animation preference', async t => {
+    const fresh = makePopup({ store:{savedState:{futureFlag:'fictional'}} });
+    t.after(() => fresh.dom.window.close());
+    await waitFor(() => fresh.doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(fresh.doc.querySelector('#motion-style').value, 'slide');
+    assert.equal(fresh.doc.querySelector('#motion-speed').value, '1');
+    assert.equal(fresh.store.savedState.futureFlag, 'fictional');
+    for (const style of ['book','slide','fade','off']) {
+        for (const [speed, position] of [['slow','0'],['normal','1'],['fast','2']]) {
+            const prior = {motionStyle:style, motionSpeed:speed, futureFlag:'fictional'};
+            const app = makePopup({store:{savedState:prior}});
+            t.after(() => app.dom.window.close());
+            await waitFor(() => app.doc.querySelector('#sync-status').classList.contains('synced'));
+            assert.equal(app.doc.querySelector('#motion-style').value, style);
+            assert.equal(app.doc.querySelector('#motion-speed').value, position);
+            assert.equal(app.doc.querySelector('#motion-speed').disabled, style === 'off');
+            assert.equal(app.store.savedState.motionStyle, style);
+            assert.equal(app.store.savedState.motionSpeed, speed);
+            assert.equal(app.store.savedState.futureFlag, 'fictional');
+        }
+    }
+});
+
+test('the real profile menu opens and closes gently, reverses quickly, and keeps its controls live', async t => {
+    const completion = {'fictional-completion-id':true};
+    const app = makePopup({store:{savedState:{motionStyle:'slide', motionSpeed:'slow'}, completedHomeworkMap:completion}});
+    t.after(() => app.dom.window.close());
+    const {window:w, doc:d, store} = app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    const calls = [];
+    w.Element.prototype.animate = function(frames, timing) {
+        const listeners = {};
+        const animation = {id:'', canceled:false, playState:'running',
+            addEventListener(type, cb) { (listeners[type] ||= []).push(cb); },
+            cancel() { this.canceled=true; this.playState='idle'; (listeners.cancel || []).forEach(cb => cb()); },
+            finish() { this.playState='finished'; (listeners.finish || []).forEach(cb => cb()); }};
+        calls.push({element:this, frames, timing, animation});
+        return animation;
+    };
+    const details = d.querySelector('#profile-accordion');
+    const summary = details.querySelector('summary');
+    const panel = d.querySelector('#profile-menu');
+    assert.equal(summary.getAttribute('aria-controls'), 'profile-menu');
+    assert.equal(summary.getAttribute('aria-expanded'), 'false');
+    summary.click();
+    assert.equal(details.open,true); assert.equal(summary.getAttribute('aria-expanded'),'true');
+    assert.equal(panel.hasAttribute('inert'),false);
+    assert.equal(calls.at(-1).element,panel); assert.equal(calls.at(-1).animation.id,'better-sms-profile-menu');
+    assert.equal(calls.at(-1).timing.duration,520);
+    assert.equal(calls.at(-1).frames[0].opacity,0); assert.equal(calls.at(-1).frames[1].opacity,1);
+    const first = calls.at(-1).animation;
+    const select = d.querySelector('#profile-math');
+    change(w, select, 'Gp2');
+    await waitFor(() => store.savedState.mathGroup === 'Gp2');
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    select.focus(); summary.click();
+    assert.equal(first.canceled,true); assert.equal(summary.getAttribute('aria-expanded'),'false');
+    assert.equal(details.open,true); assert.equal(panel.hasAttribute('inert'),true);
+    assert.equal(panel.getAttribute('aria-hidden'),'true'); assert.equal(d.activeElement,summary);
+    const closing = calls.at(-1).animation;
+    summary.click();
+    assert.equal(closing.canceled,true); assert.equal(details.open,true);
+    assert.equal(panel.hasAttribute('inert'),false); assert.equal(summary.getAttribute('aria-expanded'),'true');
+    const reopening = calls.at(-1).animation;
+    closing.finish(); assert.equal(details.open,true, 'stale completion must not close a reopened menu');
+    reopening.finish(); assert.equal(details.open,true); assert.equal(panel.hasAttribute('aria-hidden'),false);
+    summary.click();
+    const finalClose = calls.at(-1); assert.equal(finalClose.timing.duration,520);
+    assert.equal(finalClose.frames[1].opacity,0);
+    finalClose.animation.finish();
+    assert.equal(details.open,false); assert.equal(summary.getAttribute('aria-expanded'),'false');
+    assert.equal(panel.hasAttribute('inert'),false); assert.equal(panel.hasAttribute('aria-hidden'),false);
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    assert.deepEqual(app.errors, []);
+});
+
+test('profile menu remains usable when animations are off, reduced, or unsupported', async t => {
+    const app = makePopup({store:{savedState:{motionStyle:'off', motionSpeed:'fast'}}});
+    t.after(() => app.dom.window.close());
+    const {window:w, doc:d} = app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    const details = d.querySelector('#profile-accordion'), summary=details.querySelector('summary');
+    let calls = 0;
+    w.Element.prototype.animate = function() { calls++; throw new Error('simulated unsupported animation'); };
+    summary.click(); assert.equal(details.open,true); summary.click(); assert.equal(details.open,false);
+    assert.equal(calls,0);
+    change(w,d.querySelector('#motion-style'),'slide');
+    calls=0; w.matchMedia = () => ({matches:true});
+    summary.click(); assert.equal(details.open,true); summary.click(); assert.equal(details.open,false);
+    assert.equal(calls,0);
+    w.matchMedia = () => ({matches:false});
+    summary.click(); assert.equal(details.open,true); summary.click(); assert.equal(details.open,false);
+    assert.equal(calls,2);
+    assert.equal(d.querySelector('#profile-menu').hasAttribute('inert'),false);
+    assert.deepEqual(app.errors, []);
 });

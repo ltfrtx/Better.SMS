@@ -30,7 +30,7 @@
         }
     }
 
-    function validStyle(value) { return STYLES.includes(value) ? value : 'book'; }
+    function validStyle(value) { return STYLES.includes(value) ? value : 'slide'; }
     function validSpeed(value) { return Object.prototype.hasOwnProperty.call(SPEEDS, value) ? value : 'normal'; }
     function reducedMotion() {
         return typeof root.matchMedia === 'function' && root.matchMedia(REDUCED_QUERY).matches;

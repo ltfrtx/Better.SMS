@@ -742,10 +742,20 @@
     .calendar-toolbar-top .calendar-mode { flex:1; min-width:0; }
 
     /* Compact transition settings and a self-contained example preview. */
-    .motion-settings-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+    .motion-settings-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:9px; }
     .motion-settings-grid label { display:flex; flex-direction:column; gap:5px; color:#64748b; font-size:11px; font-weight:600; }
     .motion-settings-grid select { width:100%; min-width:0; min-height:32px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; font:inherit; cursor:pointer; }
-    .motion-settings-grid select:disabled { opacity:.5; cursor:not-allowed; }
+    .motion-speed-control { min-width:0; }
+    .motion-speed-control label { flex-direction:row; justify-content:space-between; }
+    .motion-speed-control label span { color:#0369a1; }
+    .motion-speed-control input[type="range"] { appearance:none; display:block; width:100%; height:22px; margin:1px 0 0; padding:0; background:transparent; cursor:pointer; }
+    .motion-speed-control input[type="range"]::-webkit-slider-runnable-track { height:5px; border-radius:9px; background:linear-gradient(to right,#0284c7 0%,#0284c7 var(--motion-progress,50%),#d7e6f0 var(--motion-progress,50%),#d7e6f0 100%); }
+    .motion-speed-control input[type="range"]::-webkit-slider-thumb { appearance:none; width:15px; height:15px; margin-top:-5px; border:2px solid #fff; border-radius:50%; background:#0284c7; box-shadow:0 0 0 1px #0284c7,0 2px 5px rgba(3,105,161,.2); }
+    .motion-speed-control input[type="range"]:disabled { cursor:not-allowed; }
+    .motion-speed-control input[type="range"]:focus-visible { border-radius:4px; }
+    .motion-speed-control.is-disabled { opacity:.5; }
+    .motion-speed-marks { display:flex; justify-content:space-between; margin-top:4px; padding:0 1px; color:#64748b; font-size:10px; line-height:1; }
+    .quick-filter-row .profile-content[inert] { pointer-events:none; }
     .motion-preview-row { display:flex; align-items:center; gap:9px; margin-top:9px; }
     .motion-preview-frame { display:grid; place-items:center; flex:1; min-width:0; height:42px; overflow:hidden; border:1px solid #d9ebf7; border-radius:8px; background:#f1f9fe; }
     .motion-preview-card { display:flex; align-items:center; gap:7px; width:80%; height:28px; padding:0 9px; border:1px solid #d6eaf6; border-radius:6px; color:#40728e; background:#fff; box-shadow:0 2px 5px rgba(3,105,161,.08); font-size:11px; font-weight:650; }
@@ -753,6 +763,10 @@
     .motion-status { margin:6px 0 0; color:#64748b; font-size:10px; line-height:1.45; }
     html[data-theme="dark"] .motion-settings-grid label, html[data-theme="dark"] .motion-status { color:#b5c6d8; }
     html[data-theme="dark"] .motion-settings-grid select { color:#e4eef8; background:#1b2b40; border-color:#4b5e76; }
+    html[data-theme="dark"] .motion-speed-control label span { color:#7dd3fc; }
+    html[data-theme="dark"] .motion-speed-marks { color:#b5c6d8; }
+    html[data-theme="dark"] .motion-speed-control input[type="range"]::-webkit-slider-runnable-track { background:linear-gradient(to right,#38bdf8 0%,#38bdf8 var(--motion-progress,50%),#38536a var(--motion-progress,50%),#38536a 100%); }
+    html[data-theme="dark"] .motion-speed-control input[type="range"]::-webkit-slider-thumb { background:#38bdf8; border-color:#20344a; box-shadow:0 0 0 1px #38bdf8,0 2px 5px rgba(0,0,0,.2); }
     html[data-theme="dark"] .motion-preview-frame { background:#132b40; border-color:#34516b; }
     html[data-theme="dark"] .motion-preview-card { color:#c2e8ff; background:#223c52; border-color:#41657c; }
 
@@ -788,7 +802,7 @@
   <div class="header">
     <div class="header-title-group">
       <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.13.1</div>
+      <div class="author">BetterSMS_1.13.2</div>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -830,11 +844,11 @@
   </details>
 
   <details class="profile-box" id="profile-accordion">
-    <summary class="profile-summary" aria-label="選科設定" title="選科設定">
+    <summary class="profile-summary" aria-label="選科設定" aria-controls="profile-menu" aria-expanded="false" title="選科設定">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.75h12a1.5 1.5 0 0 1 1.5 1.5v11.5A1.5 1.5 0 0 1 19 19.25H7a3 3 0 0 1-3-3v-8.5a3 3 0 0 1 3-3Z"/><path d="M7 4.75v14.5M10 9h7M10 12.5h5M10 16h4"/></svg>
       <span id="profile-summary-tag" class="profile-tag visually-hidden">全部組別（未設定）</span>
     </summary>
-    <div class="profile-content">
+    <div class="profile-content" id="profile-menu">
       <h3 class="profile-panel-title">選科設定</h3>
       <div class="profile-grid">
         <div class="profile-field">
@@ -967,19 +981,17 @@
             <option value="off">關閉</option>
           </select>
         </label>
-        <label for="motion-speed">速度
-          <select id="motion-speed">
-            <option value="fast">快</option>
-            <option value="normal">中</option>
-            <option value="slow">慢</option>
-          </select>
-        </label>
+        <div class="motion-speed-control" id="motion-speed-control">
+          <label for="motion-speed">速度 <span id="motion-speed-value">中</span></label>
+          <input type="range" id="motion-speed" min="0" max="2" step="1" value="1" aria-valuetext="中">
+          <div class="motion-speed-marks" aria-hidden="true"><span>慢</span><span>中</span><span>快</span></div>
+        </div>
       </div>
       <div class="motion-preview-row">
         <div class="motion-preview-frame" aria-hidden="true"><div id="motion-preview-card" class="motion-preview-card"><span class="motion-preview-dot"></span><span>頁面預覽</span></div></div>
         <button id="motion-preview-button" class="small-button" type="button">預覽</button>
       </div>
-      <p id="motion-status" class="motion-status" aria-live="polite">切換分頁時套用，並跟隨系統的減少動態設定。</p>
+      <p id="motion-status" class="motion-status" aria-live="polite">切換分頁及開合選單時套用，並跟隨系統的減少動態設定。</p>
     </fieldset>
     <hr class="settings-divider">
     <fieldset>

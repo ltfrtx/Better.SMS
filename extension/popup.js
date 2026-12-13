@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.13.1';
+    const VERSION = '1.13.2';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -32,11 +32,13 @@
         window.addEventListener('resize', fitAvailablePopupSpace);
     }, 120);
     const SCHEMA_VERSION = 2;
+    const MOTION_SPEEDS = Object.freeze(['slow', 'normal', 'fast']);
+    const MOTION_SPEED_LABELS = Object.freeze({ slow: '慢', normal: '中', fast: '快' });
     const DEFAULT_STATE = {
         dateFilter: 'ALL', customDate: '', fromDate: '',
         mathGroup: 'ALL', x1: 'ALL', x2: 'ALL', x3: 'ALL',
         viewMode: 'tabs', activeTab: 'homework', theme: 'light',
-        motionStyle: 'book', motionSpeed: 'normal'
+        motionStyle: 'slide', motionSpeed: 'normal'
     };
 
     let state = { ...DEFAULT_STATE };
@@ -81,7 +83,7 @@
         // Names are no longer offered or retained; existing Math/X choices remain intact.
         delete value.student;
         if (!['light', 'dark'].includes(value.theme)) value.theme = 'light';
-        if (!['book', 'slide', 'fade', 'off'].includes(value.motionStyle)) value.motionStyle = 'book';
+        if (!['book', 'slide', 'fade', 'off'].includes(value.motionStyle)) value.motionStyle = 'slide';
         if (!['fast', 'normal', 'slow'].includes(value.motionSpeed)) value.motionSpeed = 'normal';
         return value;
     }
@@ -295,11 +297,17 @@
 
     function renderMotionControls() {
         $('motion-style').value = state.motionStyle;
-        $('motion-speed').value = state.motionSpeed;
-        $('motion-speed').disabled = state.motionStyle === 'off';
+        const slider = $('motion-speed');
+        const position = MOTION_SPEEDS.indexOf(state.motionSpeed);
+        slider.value = String(position);
+        slider.setAttribute('aria-valuetext', MOTION_SPEED_LABELS[state.motionSpeed]);
+        slider.style.setProperty('--motion-progress', `${position * 50}%`);
+        slider.disabled = state.motionStyle === 'off';
+        $('motion-speed-value').textContent = MOTION_SPEED_LABELS[state.motionSpeed];
+        $('motion-speed-control').classList.toggle('is-disabled', slider.disabled);
         const reduced = globalThis.BetterSMSMotion && globalThis.BetterSMSMotion.reducedMotion();
-        $('motion-status').textContent = state.motionStyle === 'off' ? '已關閉分頁動畫。' :
-            reduced ? '系統已設定減少動態效果。' : '切換分頁時套用，並跟隨系統的減少動態設定。';
+        $('motion-status').textContent = state.motionStyle === 'off' ? '已關閉分頁及選單動態。' :
+            reduced ? '系統已設定減少動態效果。' : '切換分頁及開合選單時套用，並跟隨系統的減少動態設定。';
     }
 
     function previewMotion() {
@@ -310,7 +318,7 @@
         });
         const labels = { book: '翻書頁', slide: '左右滑動', fade: '柔和淡入' };
         $('motion-status').textContent = result.played ? `預覽：${labels[state.motionStyle]}。` :
-            result.reason === 'off' ? '已關閉分頁動畫。' :
+            result.reason === 'off' ? '已關閉分頁及選單動態。' :
             result.reason === 'reduced' ? '系統已設定減少動態效果。' : '這個瀏覽器未能播放預覽。';
     }
 
@@ -555,7 +563,81 @@
         }
         if (focus) $(`tab-${name}`).focus();
     }
+    // Keep the real details/summary and controls; only animate their visual
+    // popover. No subject values or filtering behaviour are changed.
+    function bindProfileMenuMotion() {
+        const details = $('profile-accordion');
+        const summary = details.querySelector('summary');
+        const panel = $('profile-menu');
+        let targetOpen = details.open;
+        let active = null;
+        const hiddenFrame = { opacity: 0, transform: 'translateY(-6px)' };
+        const visibleFrame = { opacity: 1, transform: 'translateY(0)' };
+
+        function settle() {
+            const previous = active;
+            active = null;
+            if (previous) previous.cancel();
+            details.open = targetOpen;
+            summary.setAttribute('aria-expanded', String(targetOpen));
+            panel.removeAttribute('inert');
+            panel.removeAttribute('aria-hidden');
+        }
+        function request(open) {
+            const wasVisible = details.open;
+            let from = null;
+            if (active && wasVisible) {
+                const computed = getComputedStyle(panel);
+                from = { opacity: computed.opacity, transform: computed.transform === 'none' ? 'translateY(0)' : computed.transform };
+            }
+            const previous = active;
+            active = null;
+            if (previous) previous.cancel();
+            targetOpen = open;
+            summary.setAttribute('aria-expanded', String(open));
+            if (open) {
+                details.open = true;
+                panel.removeAttribute('inert');
+                panel.removeAttribute('aria-hidden');
+            } else {
+                if (panel.contains(document.activeElement)) summary.focus({ preventScroll: true });
+                panel.setAttribute('inert', '');
+                panel.setAttribute('aria-hidden', 'true');
+            }
+            const motion = globalThis.BetterSMSMotion;
+            if ((!wasVisible && !open) || state.motionStyle === 'off' || !motion || motion.reducedMotion() || typeof panel.animate !== 'function') {
+                settle(); return;
+            }
+            try {
+                const animation = panel.animate([from || (open ? hiddenFrame : visibleFrame), open ? visibleFrame : hiddenFrame], {
+                    duration: motion.SPEEDS[motion.validSpeed(state.motionSpeed)],
+                    easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'both'
+                });
+                active = animation;
+                animation.id = 'better-sms-profile-menu';
+                if (typeof animation.addEventListener !== 'function') { settle(); return; }
+                const completed = () => { if (active === animation) settle(); };
+                animation.addEventListener('finish', completed, { once: true });
+                animation.addEventListener('cancel', completed, { once: true });
+            } catch (_error) { settle(); }
+        }
+        summary.addEventListener('click', event => {
+            // Summary still supports mouse, Enter and Space; we delay only the
+            // actual close so the same live controls can fade out first.
+            event.preventDefault();
+            request(!targetOpen);
+        });
+        details.addEventListener('toggle', () => {
+            // Respect an external change to the native details element too.
+            if (active) return;
+            targetOpen = details.open;
+            summary.setAttribute('aria-expanded', String(targetOpen));
+        });
+        return settle;
+    }
+
     function bindEvents() {
+        const settleProfileMenu = bindProfileMenuMotion();
         const profileFields = { 'profile-math': 'mathGroup', 'profile-x1': 'x1', 'profile-x2': 'x2', 'profile-x3': 'x3' };
         Object.entries(profileFields).forEach(([id, key]) => $(id).addEventListener('change', event => {
             state[key] = event.target.value;
@@ -600,16 +682,24 @@
         }
         $('motion-style').addEventListener('change', event => {
             state.motionStyle = globalThis.BetterSMSMotion.validStyle(event.target.value);
+            if (state.motionStyle === 'off') settleProfileMenu();
             saveState(); renderMotionControls(); previewMotion();
         });
-        $('motion-speed').addEventListener('change', event => {
-            state.motionSpeed = globalThis.BetterSMSMotion.validSpeed(event.target.value);
+        const applyMotionSpeed = event => {
+            const speed = MOTION_SPEEDS[Number(event.target.value)] || 'normal';
+            if (speed === state.motionSpeed) { renderMotionControls(); return; }
+            state.motionSpeed = speed;
             saveState(); renderMotionControls(); previewMotion();
-        });
+        };
+        $('motion-speed').addEventListener('input', applyMotionSpeed);
+        $('motion-speed').addEventListener('change', applyMotionSpeed);
         $('motion-preview-button').addEventListener('click', previewMotion);
         if (typeof window.matchMedia === 'function') {
             const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
-            if (preference && typeof preference.addEventListener === 'function') preference.addEventListener('change', renderMotionControls);
+            if (preference && typeof preference.addEventListener === 'function') preference.addEventListener('change', event => {
+                if (event.matches) settleProfileMenu();
+                renderMotionControls();
+            });
         }
         document.querySelectorAll('input[name="theme"]').forEach(radio => radio.addEventListener('change', () => {
             if (!radio.checked) return;

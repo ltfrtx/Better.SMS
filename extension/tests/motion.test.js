@@ -202,14 +202,14 @@ test('rapid changes cancel only the controller\'s own animations and preserve an
     app.dom.window.close();
 });
 
-test('unknown settings fall back to book and normal; unsupported animation is safe', () => {
+test('unknown settings fall back to slide and normal; unsupported animation is safe', () => {
     const app = harness();
     const { motion, element, calls } = app;
-    assert.equal(motion.validStyle('not-an-effect'), 'book');
+    assert.equal(motion.validStyle('not-an-effect'), 'slide');
     assert.equal(motion.validSpeed('__proto__'), 'normal');
     assert.equal(motion.play(element, { style:'not-an-effect', speed:'not-a-speed' }).played, true);
     assert.equal(calls.at(-1).timing.duration, 320);
-    assert.equal(calls.at(-1).frames[0].transform, undefined);
+    assert.match(calls.at(-1).frames[0].transform, /translateX/);
     element.animate = undefined;
     assert.equal(motion.play(element, { style:'slide' }).reason, 'unsupported');
     assert.equal(motion.play(null, { style:'slide' }).reason, 'unsupported');
