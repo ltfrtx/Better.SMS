@@ -86,7 +86,9 @@
         let pendingMotion = null;
         let dialogSequence = 0;
         let noticePopover = null;
-        const cache = new Map();
+        const centralized = typeof options.onWarnings === 'function';
+        let dataWarnings = [], statusWarning = null;
+        const cache = new Map(), statusErrors = new Map();
         const profile = () => options.getProfile ? options.getProfile() : {};
         const cacheKey = () => `${kind}:${month}`;
         const resultForCurrent = () => cache.get(cacheKey());
@@ -104,8 +106,24 @@
             }
             return { kind, month, count, sourceKind: data && data.sourceKind || '' };
         }
-        function status(message, isError = false) {
-            const n = $('calendar-status'); n.textContent = message; n.classList.toggle('is-error', isError);
+        function publishWarnings() {
+            if (centralized) options.onWarnings({ kind, month, items:[statusWarning, ...dataWarnings].filter(Boolean) });
+        }
+        function status(message, isError = false, isFallback = false, keepPreviousError = false) {
+            const n = $('calendar-status');
+            if (!centralized) { n.textContent = message; n.classList.toggle('is-error', isError); return; }
+            n.classList.remove('is-error');
+            const previous = keepPreviousError && statusErrors.get(cacheKey());
+            const oldData = keepPreviousError && resultForCurrent();
+            // While a retry shows cached data, keep its fallback notice until
+            // the new source succeeds rather than making the caveat vanish.
+            const previousFallback = oldData && oldData.syncFallback119 && oldData.syncStatus119;
+            statusWarning = previous ? { text:previous, severity:'error' } :
+                previousFallback ? { text:previousFallback, severity:'warning' } :
+                isError || isFallback ? { text:message, severity:isError ? 'error' : 'warning' } : null;
+            n.textContent = isError ? (resultForCurrent() ? '目前顯示已載入的月曆。' : '目前沒有載入的月曆。') :
+                isFallback ? `已載入（備援：${message.includes('已改用 API') ? 'API' : 'SMS 網頁'}）。` : message;
+            publishWarnings();
         }
         function setControls() {
             for (const name of ['detention', 'quiz']) {
@@ -117,11 +135,17 @@
             $('calendar-refresh').disabled = loading;
             if (typeof options.onControlsChanged === 'function') options.onControlsChanged();
         }
-        function openDetails(title, lines) {
+        function openDetails(title, lines, hasWarning = false) {
             const dialog = $('calendar-dialog');
             $('calendar-dialog-title').textContent = title;
             const body = $('calendar-dialog-body'); body.replaceChildren();
             for (const line of lines.filter(Boolean)) body.append(element('p', '', line));
+            // A modal dialog makes the header temporarily inert. Offer a short
+            // way back to the central warnings without repeating their text.
+            if (hasWarning && centralized && typeof options.openWarnings === 'function') {
+                const link = element('button', 'sync-warning-action', '查看狀態列提示'); link.type = 'button';
+                link.addEventListener('click', () => { dialog.close(); options.openWarnings(); }); body.append(link);
+            }
             dialogSequence += 1;
             delete dialog.dataset.closing;
             if (!dialog.open) dialog.showModal();
@@ -155,60 +179,92 @@
                 event.apiSource && event.apiType ? `API 類型（未核實）：${event.apiType}` : '',
                 event.apiSource && event.apiGroup ? `API 組別（未核實）：${event.apiGroup}` : '',
                 event.apiSource && event.apiTeacherCode ? `API 老師欄位（未核實）：${event.apiTeacherCode}` : '',
-                event.notes ? `內容：${event.notes}` : '', event.author, warning ? `注意：${warning}` : ''
-            ]));
+                event.notes ? `內容：${event.notes}` : '', event.author, !centralized && warning ? `注意：${warning}` : ''
+            ], Boolean(warning)));
             return button;
         }
         function detentionButton(event, date) {
             const button = element('button', `calendar-detention-event status-${event.status}`, event.label || '留堂');
             button.type = 'button';
             button.setAttribute('aria-label', `查看 ${date} ${event.label || '留堂'} 詳情`);
-            button.addEventListener('click', () => openDetails('留堂詳情', [date, event.label, event.detail && event.detail !== event.label ? event.detail : '']));
+            button.addEventListener('click', () => openDetails('留堂詳情', [date, event.label, event.detail && event.detail !== event.label ? event.detail : ''], true));
             return button;
         }
         function render(data) {
             const body = $('calendar-content');
             if (noticePopover) { noticePopover.destroy(); noticePopover = null; }
-            body.replaceChildren();
-            if (!data) return;
+            body.replaceChildren(); dataWarnings = [];
+            if (!data) { publishWarnings(); return; }
             const events = data.kind === 'quiz' ? data.events.map(event => ({ event, decision: quizDecision(event, profile()) })).filter(x => x.decision.visible) : [];
             if (data.kind === 'detention' && data.summary) body.append(element('p', 'calendar-summary', data.summary));
             if (data.kind === 'detention') {
                 const originalUrl = Client.buildUrl('detention', data.month);
-                function originalLink() {
-                    const link = element('a', 'calendar-original-link', '開啟 SMS 留堂月曆');
-                    link.href = originalUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
-                    return link;
+                if (centralized) {
+                    if (data.incomplete) dataWarnings.push({
+                        text:'未能確認留堂紀錄完整，資料可能不完整；請到 SMS 原頁核對。', severity:'error',
+                        href:originalUrl, linkLabel:'開啟 SMS 留堂月曆 ↗'
+                    });
+                    dataWarnings.push({
+                        text:'有紀錄月份的狀態及詳情尚未經真實樣本驗證，請以 SMS 原頁為準。',
+                        href:originalUrl, linkLabel:'開啟 SMS 留堂月曆 ↗'
+                    });
+                } else {
+                    // Standalone renderer fallback retains the original warning.
+                    function originalLink() {
+                        const link = element('a', 'calendar-original-link', '開啟 SMS 留堂月曆');
+                        link.href = originalUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+                        return link;
+                    }
+                    if (data.incomplete) {
+                        const incomplete = element('p', 'calendar-data-incomplete',
+                            '⚠ 未能確認留堂紀錄完整，以下資料可能不完整；請到 SMS 原頁核對。');
+                        incomplete.append(document.createTextNode(' '), originalLink()); body.append(incomplete);
+                    }
+                    const notice = element('div', 'calendar-det-warning');
+                    const trigger = element('button', 'calendar-warning-trigger', '⚠ 留堂狀態未驗證');
+                    trigger.type = 'button'; trigger.setAttribute('aria-controls', 'calendar-warning-details');
+                    trigger.setAttribute('aria-expanded', 'true');
+                    const panel = element('div', 'calendar-warning-details'); panel.id = 'calendar-warning-details';
+                    panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', '留堂狀態驗證說明');
+                    panel.append(element('p', '', '有紀錄月份的狀態及詳情尚未經真實樣本驗證，請以 SMS 原頁為準。'), originalLink());
+                    notice.append(trigger, panel); body.append(notice);
+                    try {
+                        if (!root.BetterSMSCompactPopover) throw new Error('Popover unavailable');
+                        noticePopover = root.BetterSMSCompactPopover.attach(notice, trigger, panel);
+                    } catch (_error) { trigger.hidden = true; notice.classList.add('is-fallback'); }
                 }
-                if (data.incomplete) {
-                    // Unlike the general verification caveat, an actual
-                    // incomplete result must remain conspicuous at all times.
-                    const incomplete = element('p', 'calendar-data-incomplete',
-                        '⚠ 未能確認留堂紀錄完整，以下資料可能不完整；請到 SMS 原頁核對。');
-                    incomplete.append(document.createTextNode(' '), originalLink()); body.append(incomplete);
-                }
-                const notice = element('div', 'calendar-det-warning');
-                const trigger = element('button', 'calendar-warning-trigger', '⚠ 留堂狀態未驗證');
-                trigger.type = 'button'; trigger.setAttribute('aria-controls', 'calendar-warning-details');
-                trigger.setAttribute('aria-expanded', 'true');
-                const panel = element('div', 'calendar-warning-details'); panel.id = 'calendar-warning-details';
-                panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', '留堂狀態驗證說明');
-                panel.append(element('p', '', '有紀錄月份的狀態及詳情尚未經真實樣本驗證，請以 SMS 原頁為準。'), originalLink());
-                notice.append(trigger, panel); body.append(notice);
-                try {
-                    if (!root.BetterSMSCompactPopover) throw new Error('Popover unavailable');
-                    noticePopover = root.BetterSMSCompactPopover.attach(notice, trigger, panel);
-                } catch (_error) { trigger.hidden = true; notice.classList.add('is-fallback'); }
             }
             if (data.kind === 'detention' && data.legend.length) {
                 const legend = element('div', 'calendar-legend');
                 for (const item of data.legend) legend.append(element('span', `calendar-legend-item status-${item.status}`, item.label));
                 body.append(legend);
             }
-            if (data.kind === 'quiz' && data.notice) body.append(element('p', 'calendar-data-incomplete', data.notice));
-            if (data.kind === 'quiz') body.append(element('p', 'calendar-summary', data.sourceKind === 'api'
-                ? `API 回傳中符合科目的測驗：${events.length} 項；組別和類型尚未核實。`
-                : `本月符合選科的小測：${events.length} 項；未能確認的項目會保留提示。`));
+            if (data.kind === 'quiz' && data.notice) {
+                if (centralized) dataWarnings.push({ text: data.sourceKind === 'api'
+                    ? `${data.notice} API 老師欄位亦尚未核實。` : data.notice });
+                else body.append(element('p', 'calendar-data-incomplete', data.notice));
+            } else if (centralized && data.kind === 'quiz' && data.sourceKind === 'api') {
+                dataWarnings.push({ text:'API 測驗類型、組別與老師欄位尚未核實，請核對 SMS。' });
+            }
+            if (centralized && data.kind === 'quiz') {
+                const commonApiWarning = 'API 測驗類型、組別與老師欄位尚未核實，請核對 SMS';
+                events.forEach(({ event, decision }, index) => {
+                    const specific = String(decision.warning || '').replace(commonApiWarning, '').replace(/^[；;\s]+|[；;\s]+$/g, '');
+                    if (!specific) return;
+                    const context = [event.date, event.subject, event.title].filter(Boolean).join(' · ');
+                    dataWarnings.push({ context, text:specific, actionLabel:'前往小測', action:() => {
+                        if (!active && typeof options.openCalendar === 'function') options.openCalendar();
+                        const target = $('calendar-content').querySelector(`[data-calendar-warning-index="${index}"] .calendar-detail-link`);
+                        if (!target) return;
+                        if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block:'center', inline:'nearest' });
+                        target.focus({ preventScroll:true });
+                    } });
+                });
+            }
+            if (data.kind === 'quiz') body.append(element('p', 'calendar-summary', centralized
+                ? (data.sourceKind === 'api' ? `API 回傳中符合科目的測驗：${events.length} 項。` : `本月符合選科的小測：${events.length} 項。`)
+                : (data.sourceKind === 'api' ? `API 回傳中符合科目的測驗：${events.length} 項；組別和類型尚未核實。`
+                    : `本月符合選科的小測：${events.length} 項；未能確認的項目會保留提示。`)));
             const grid = element('div', 'calendar-grid');
             grid.setAttribute('role', 'table'); grid.setAttribute('aria-label', `${month} ${kind === 'quiz' ? '小測' : '留堂'}月曆`);
             const headingRow = element('div', 'calendar-row'); headingRow.setAttribute('role', 'row'); grid.append(headingRow);
@@ -236,20 +292,23 @@
                 const list = element('div', 'calendar-agenda');
                 list.append(element('h3', '', '本月小測'));
                 if (!events.length) list.append(element('p', 'calendar-empty', data.sourceKind === 'api'
-                    ? 'API 回傳中未找到符合目前科目的測驗；未列出不代表沒有。' : '這個月份沒有符合目前選科的小測。'));
-                for (const { event, decision } of events) {
+                    ? (centralized ? 'API 回傳中未找到符合目前科目的測驗。' : 'API 回傳中未找到符合目前科目的測驗；未列出不代表沒有。')
+                    : '這個月份沒有符合目前選科的小測。'));
+                for (const [index, { event, decision }] of events.entries()) {
                     const row = element('article', 'calendar-agenda-item');
+                    row.dataset.calendarWarningIndex = String(index);
                     const head = element('div', 'calendar-agenda-head');
                     head.append(element('span', 'calendar-agenda-date', event.date), element('span', 'calendar-agenda-category', event.category));
                     row.append(head, element('h4', 'calendar-agenda-title', `${event.subject} · ${event.title}`));
                     if (event.notes) row.append(element('p', 'calendar-agenda-notes', event.notes));
                     if (event.author) row.append(element('small', 'calendar-author', event.author));
-                    if (decision.warning) row.append(element('p', 'verify-note', `⚠ ${decision.warning}`));
+                    if (decision.warning && !centralized) row.append(element('p', 'verify-note', `⚠ ${decision.warning}`));
                     row.append(eventButton(event, decision.warning, true));
                     list.append(row);
                 }
                 body.append(list);
             }
+            publishWarnings();
             if (pendingMotion !== null) {
                 const direction = pendingMotion; pendingMotion = null;
                 const motion = root.BetterSMSMotion;
@@ -262,11 +321,17 @@
             if (controller) controller.abort();
             const serial = ++request;
             const prior = cache.get(key);
-            if (prior && !force) { loading = false; setControls(); render(prior); status(`已載入（本次開啟的資料）。${prior.syncStatus119 || ''}`); return; }
+            if (prior && !force) {
+                loading = false; setControls(); render(prior);
+                const previousError = statusErrors.get(key);
+                if (previousError) status(previousError, true);
+                else status(`已載入（本次開啟的資料）。${prior.syncStatus119 || ''}`, false, Boolean(prior.syncFallback119));
+                return;
+            }
             controller = new AbortController();
             const signal = controller.signal;
             loading = true; setControls();
-            status(prior ? '正在重新載入，暫時顯示上次資料…' : '正在載入 SMS 月曆…');
+            status(prior ? '正在重新載入，暫時顯示上次資料…' : '正在載入 SMS 月曆…', false, false, true);
             render(prior);
             try {
                 let data, sourceResult = null;
@@ -285,15 +350,17 @@
                 if (signal.aborted || serial !== request || currentKind !== kind || currentMonthValue !== month) return;
                 if (!data || data.kind !== kind || data.month !== month || !Array.isArray(data.days) || (kind === 'quiz' && !Array.isArray(data.events))) throw new Error('月曆資料不完整，請重新載入。');
                 const source = sourceResult && sourceResult.source === 'api' ? 'API' : 'SMS 網頁';
-                data.syncStatus119 = sourceResult && sourceResult.fallback
+                data.syncFallback119 = Boolean(sourceResult && sourceResult.fallback);
+                data.syncStatus119 = data.syncFallback119
                     ? `${sourceResult.fallbackReason || '優先來源未能使用。'} 已改用 ${source}。` :
                         source === 'API' ? '已從 API 載入。' : '已從 SMS 載入（網頁）。';
-                cache.set(key, data); render(data); status(data.syncStatus119);
+                statusErrors.delete(key); cache.set(key, data); render(data); status(data.syncStatus119, false, data.syncFallback119);
             } catch (error) {
                 if (signal.aborted || serial !== request) return;
                 render(prior);
                 const text = String((error && error.message) || '載入失敗。');
-                status(`${prior ? '載入失敗，以下保留本次上一次資料。' : '未能載入月曆。'}${text} 請確認已登入 SMS 並重新載入。`, true);
+                const message = `${prior ? '載入失敗，以下保留本次上一次資料。' : '未能載入月曆。'}${text} 請確認已登入 SMS 並重新載入。`;
+                statusErrors.set(key, message); status(message, true);
             } finally {
                 if (serial === request) { loading = false; setControls(); }
             }
@@ -318,12 +385,21 @@
         }
         function open() { active = true; void load(); }
         function close() { active = false; ++request; if (controller) controller.abort(); loading = false; pendingMotion = null; setControls(); }
-        function profileChanged() { if (active && kind === 'quiz' && resultForCurrent()) render(resultForCurrent()); }
+        function profileChanged() { if (kind === 'quiz' && resultForCurrent()) render(resultForCurrent()); }
         function suspendSource() {
             ++request; if (controller) controller.abort(); loading = false; setControls();
-            if (active) status('正在更新同步設定，暫停先前的請求。');
+            if (active) status('正在更新同步設定，暫停先前的請求。', false, false, true);
         }
-        function sourceChanged() { cache.clear(); if (active) void load(true); }
+        function sourceChanged() {
+            cache.clear(); statusErrors.clear();
+            if (active) void load(true);
+            else {
+                // Do not leave warnings or hidden DOM from the old credential /
+                // source attached to a cache that was just invalidated.
+                statusWarning = null; dataWarnings = []; render(null);
+                status('月曆尚未載入。');
+            }
+        }
         return { bind, open, close, profileChanged, headerSummary, suspendSource, sourceChanged };
     }
     root.BetterSMSCalendarUI = { create, quizDecision, gridDates, moveMonth };

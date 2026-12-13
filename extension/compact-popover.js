@@ -149,6 +149,7 @@
         doc.addEventListener('keydown', keydown, true);
         update();
         return {
+            open() { pinned = true; suppressed = false; update(); },
             close() { pinned = false; hovering = false; focused = false; suppressed = true; update(); },
             destroy() {
                 if (destroyed) return;

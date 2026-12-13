@@ -312,7 +312,8 @@ test('teacher-priority filtering applies independently to homework and reminders
     assert.doesNotMatch(app.doc.querySelector('#reminder-list').textContent, /wrong-label example/);
     change(app.window, app.doc.querySelector('#profile-x3'), 'PHY');
     assert.match(app.doc.querySelector('#hw-list').textContent, /wrong-label example/);
-    assert.match(app.doc.querySelector('#hw-list').textContent, /依老師歸入 X3/);
+    assert.match(app.doc.querySelector('[data-warning-group=homework]').textContent, /依老師歸入 X3/);
+    assert.equal(app.doc.querySelector('#hw-list .verify-note'), null);
     assert.match(app.doc.querySelector('#reminder-list').textContent, /wrong-label example/);
 });
 
@@ -351,8 +352,9 @@ test('Beta marks missing durations and never represents the known subtotal as a 
     await waitFor(() => doc.querySelector('#analysis-total'));
     assert.equal(doc.querySelector('#analysis-total').textContent, '1 小時 10 分鐘');
     assert.equal(doc.querySelectorAll('#analysis-content .analysis-task').length, 4);
-    assert.match(doc.querySelector('#analysis-content').textContent, /1 項時間未能辨識/);
-    assert.match(doc.querySelector('#analysis-content').textContent, /並非完整估算/);
+    assert.match(doc.querySelector('[data-warning-group=analysis]').textContent, /1 項時間未能辨識/);
+    assert.match(doc.querySelector('[data-warning-group=analysis]').textContent, /並非完整估算/);
+    assert.equal(doc.querySelector('#analysis-content .analysis-alert'), null);
     assert.equal(doc.querySelector('#analysis-content .analysis-hero-label').textContent, '已知時數估算完成');
 });
 
@@ -387,7 +389,8 @@ test('Beta excludes the other Physics class from analysis and surfaces conflicts
     change(app.window, doc.querySelector('#profile-x3'), 'PHY');
     await waitFor(() => doc.querySelector('#analysis-total')?.textContent === '4 小時 10 分鐘');
     assert.match(doc.querySelector('#analysis-content').textContent, /FHM conflict task/);
-    assert.match(doc.querySelector('#analysis-content').textContent, /依老師歸入 X3/);
+    assert.match(doc.querySelector('[data-warning-group=homework]').textContent, /依老師歸入 X3/);
+    assert.equal(doc.querySelector('#analysis-content .analysis-task-warning'), null);
     assert.match(doc.querySelector('#analysis-content').textContent, /老師：FHM/);
 });
 
@@ -403,7 +406,8 @@ test('Beta warns if analysis is based on an old cache after a sync error', async
     await waitFor(() => doc.querySelector('#sync-status').classList.contains('error'));
     doc.querySelector('#tab-analysis').click();
     await waitFor(() => doc.querySelector('#analysis-total'));
-    assert.match(doc.querySelector('#analysis-content').textContent, /使用上次成功資料/);
+    assert.match(doc.querySelector('#sync-message').textContent, /上次成功資料/);
+    assert.equal(doc.querySelector('#analysis-content .analysis-alert'), null);
     assert.equal(doc.querySelector('#analysis-total').textContent, '1 小時 10 分鐘');
 });
 
@@ -532,7 +536,8 @@ test('when the selected day is earlier than the failed cache, analysis does not 
     doc.querySelector('#analysis-custom-date').value = '2026-10-29';
     doc.querySelector('#analysis-apply-custom-date').click();
     await waitFor(() => doc.querySelector('#sync-status').classList.contains('error'));
-    assert.match(doc.querySelector('#analysis-content').textContent, /現有快取未涵蓋所選日期/);
+    assert.match(doc.querySelector('#sync-message').textContent, /未涵蓋完整所選日期/);
+    assert.match(doc.querySelector('#analysis-content').textContent, /已載入資料中沒有/);
     assert.equal(doc.querySelector('#source-date').textContent.includes('2026-10-30'), true);
 });
 
@@ -652,11 +657,12 @@ test('calendar lazy loads, switches month, filters quiz and keeps THS stored as 
     assert.equal(doc.querySelector('#analysis-section').hidden, true);
     assert.equal(doc.querySelector('#calendar-month').value, '2026-12');
     assert.equal(doc.querySelectorAll('.calendar-grid [role=cell]').length, 35);
-    assert.match(doc.querySelector('.calendar-det-warning').textContent, /未經真實樣本驗證/);
-    assert.equal(new URL(doc.querySelector('.calendar-original-link').href).searchParams.get('month'), '2026-12');
+    assert.match(doc.querySelector('[data-warning-group=calendar]').textContent, /未經真實樣本驗證/);
+    assert.equal(doc.querySelector('.calendar-det-warning'), null);
+    assert.equal(new URL(doc.querySelector('[data-warning-group=calendar] a').href).searchParams.get('month'), '2026-12');
     doc.querySelector('#calendar-previous').click();
     await waitFor(() => doc.querySelector('#calendar-month').value === '2026-11' && doc.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
-    assert.equal(new URL(doc.querySelector('.calendar-original-link').href).searchParams.get('month'), '2026-11');
+    assert.equal(new URL(doc.querySelector('[data-warning-group=calendar] a').href).searchParams.get('month'), '2026-11');
     doc.querySelector('#calendar-next').click();
     await waitFor(() => doc.querySelector('#calendar-month').value === '2026-12' && doc.querySelector('#calendar-status').textContent.includes('本次開啟'));
     doc.querySelector('#calendar-quiz').click();
@@ -669,7 +675,8 @@ test('calendar lazy loads, switches month, filters quiz and keeps THS stored as 
     assert.doesNotMatch(agenda(), /Fictional X3 Physics/);
     assert.doesNotMatch(agenda(), /Fictional Tourism/);
     assert.doesNotMatch(agenda(), /M2 fictional module/);
-    assert.match(agenda(), /新增者未必是授課老師/);
+    assert.match(doc.querySelector('[data-warning-group=calendar]').textContent, /新增者未必是授課老師/);
+    assert.equal(doc.querySelector('.calendar-agenda .verify-note'), null);
     change(window, doc.querySelector('#profile-x2'), 'TH');
     assert.match(agenda(), /Fictional Tourism/);
     await waitFor(() => store.savedState.x2 === 'TH');
@@ -720,13 +727,14 @@ test('a failed calendar refresh shows the prior in-memory result and does not in
     const homeworkBefore = JSON.stringify(store.homeworkList);
     failCalendar = true;
     doc.querySelector('#calendar-refresh').click();
-    await waitFor(() => doc.querySelector('#calendar-status').classList.contains('is-error'));
-    assert.match(doc.querySelector('#calendar-status').textContent, /保留本次上一次資料/);
+    await waitFor(() => /保留本次上一次資料/.test(doc.querySelector('[data-warning-group=calendar]')?.textContent || ''));
+    assert.match(doc.querySelector('[data-warning-group=calendar]').textContent, /保留本次上一次資料/);
+    assert.equal(doc.querySelector('#sync-info-button').dataset.warningLevel, 'error');
     assert.ok(doc.querySelector('.calendar-grid'));
     assert.equal(JSON.stringify(store.homeworkList), homeworkBefore);
     doc.querySelector('#calendar-quiz').click();
-    await waitFor(() => doc.querySelector('#calendar-status').classList.contains('is-error'));
-    assert.match(doc.querySelector('#calendar-status').textContent, /未能載入月曆/);
+    await waitFor(() => /未能載入月曆/.test(doc.querySelector('[data-warning-group=calendar]')?.textContent || ''));
+    assert.match(doc.querySelector('[data-warning-group=calendar]').textContent, /未能載入月曆/);
     assert.equal(doc.querySelector('.calendar-agenda'), null);
 });
 
@@ -752,7 +760,7 @@ test('a late calendar response cannot replace the latest month or tab', async t 
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.equal(doc.querySelector('#calendar-month').value, '2026-12');
     assert.match(doc.querySelector('.calendar-grid').getAttribute('aria-label'), /2026-12/);
-    assert.equal(new URL(doc.querySelector('.calendar-original-link').href).searchParams.get('month'), '2026-12');
+    assert.equal(new URL(doc.querySelector('[data-warning-group=calendar] a').href).searchParams.get('month'), '2026-12');
 });
 
 test('existing Group and X storage values survive the long-name display update', async t => {
@@ -1187,7 +1195,8 @@ test('the green empty-reminder mark is restricted to successful, covered results
     assert.equal(doc.querySelectorAll('#reminder-list .empty-reminder-icon').length,1);
     fail=true;doc.querySelector('#refresh').click();await waitFor(()=>doc.querySelector('#sync-status').classList.contains('error'));
     assert.equal(doc.querySelector('#reminder-list .empty-reminder-icon'),null);
-    assert.match(doc.querySelector('#reminder-list').textContent,/同步未成功/);
+    assert.match(doc.querySelector('#reminder-list').textContent,/上次載入的資料/);
+    assert.match(doc.querySelector('#sync-message').textContent,/上次成功資料/);
     assert.equal(doc.querySelector('#sync-message').hidden,false);
     assert.deepEqual(app.errors,[]);
 });
@@ -1236,7 +1245,7 @@ test('MCED and IAE appear in homework, reminders, pending-time analysis and mont
     assert.deepEqual(app.errors,[]);
 });
 
-test('detention caveat is a compact accessible label but genuinely incomplete data stays visible with current-month SMS link', async t=>{
+test('detention warnings and current-month SMS link live in the status panel; incomplete data is conspicuous', async t=>{
     let incomplete=false;
     const app=makePopup({now:new Date(2026,11,10,12),fetchOverride:async url=>{
         const p=new URL(url);if(!p.pathname.endsWith('detention-calendar.php'))return;
@@ -1245,19 +1254,18 @@ test('detention caveat is a compact accessible label but genuinely incomplete da
         return {ok:true,status:200,url,text:async()=>body};
     }});t.after(()=>app.dom.window.close());const {doc,window:w}=app;
     await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    doc.querySelector('#tab-calendar').click();await waitFor(()=>doc.querySelector('.calendar-warning-trigger'));
-    let trigger=doc.querySelector('.calendar-warning-trigger'),panel=doc.querySelector('#calendar-warning-details');
-    assert.equal(panel.hidden,true);assert.equal(doc.querySelector('.calendar-data-incomplete'),null);
+    doc.querySelector('#tab-calendar').click();await waitFor(()=>doc.querySelector('[data-warning-group=calendar]'));
+    const trigger=doc.querySelector('#sync-info-button'),panel=doc.querySelector('#sync-details');
+    assert.equal(panel.hidden,true);assert.equal(doc.querySelector('.calendar-warning-trigger'),null);
+    assert.equal(doc.querySelector('.calendar-data-incomplete'),null);assert.equal(doc.querySelector('#sync-warning-indicator').hidden,false);
     trigger.focus();assert.equal(panel.hidden,false);assert.match(panel.textContent,/未經真實樣本驗證/);
-    assert.equal(new URL(panel.querySelector('a').href).searchParams.get('month'),'2026-12');
+    assert.equal(new URL(panel.querySelector('[data-warning-group=calendar] a').href).searchParams.get('month'),'2026-12');
     trigger.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.equal(panel.hidden,true);
     incomplete=true;doc.querySelector('#calendar-previous').click();
-    await waitFor(()=>doc.querySelector('#calendar-month').value==='2026-11' && doc.querySelector('.calendar-data-incomplete'));
-    const banner=doc.querySelector('.calendar-data-incomplete');assert.equal(banner.hidden,false);assert.match(banner.textContent,/可能不完整/);
-    assert.equal(new URL(banner.querySelector('a').href).searchParams.get('month'),'2026-11');
-    trigger=doc.querySelector('.calendar-warning-trigger');panel=doc.querySelector('#calendar-warning-details');
-    assert.equal(panel.hidden,true);trigger.click();assert.equal(panel.hidden,false);
-    assert.equal(new URL(panel.querySelector('a').href).searchParams.get('month'),'2026-11');
+    await waitFor(()=>doc.querySelector('#calendar-month').value==='2026-11' && /可能不完整/.test(doc.querySelector('[data-warning-group=calendar]')?.textContent || ''));
+    assert.equal(doc.querySelector('.calendar-data-incomplete'),null);assert.equal(trigger.dataset.warningLevel,'error');
+    assert.match(doc.querySelector('[data-warning-group=calendar]').textContent,/可能不完整/);
+    assert.equal(new URL(doc.querySelector('[data-warning-group=calendar] a').href).searchParams.get('month'),'2026-11');
     assert.deepEqual(app.errors,[]);
 });
 
@@ -1303,15 +1311,15 @@ test('status and detention details remain readable if compact popover enhancemen
     const app=makePopup({failCompactPopover:true,now:new Date(2026,11,10,12)});t.after(()=>app.dom.window.close());
     const d=app.doc;await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
     assert.equal(d.querySelector('#brand-title-group').classList.contains('is-fallback'),true);
-    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.19.1');
+    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.19.2');
     assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,false);
     assert.equal(d.querySelector('#sync-info-button').getAttribute('aria-describedby'),'sync-details');
     assert.equal(d.querySelector('#sync-info-anchor').classList.contains('is-fallback'),true);
-    d.querySelector('#tab-calendar').click();await waitFor(()=>d.querySelector('.calendar-warning-details'));
-    assert.equal(d.querySelector('.calendar-warning-trigger').hidden,true);
-    assert.equal(d.querySelector('.calendar-det-warning').classList.contains('is-fallback'),true);
-    assert.match(d.querySelector('.calendar-warning-details').textContent,/未經真實樣本驗證/);
-    assert.equal(new URL(d.querySelector('.calendar-warning-details a').href).searchParams.get('month'),'2026-12');
+    d.querySelector('#tab-calendar').click();await waitFor(()=>d.querySelector('[data-warning-group=calendar]'));
+    assert.equal(d.querySelector('.calendar-warning-trigger'),null);
+    assert.match(d.querySelector('[data-warning-group=calendar]').textContent,/未經真實樣本驗證/);
+    assert.equal(new URL(d.querySelector('[data-warning-group=calendar] a').href).searchParams.get('month'),'2026-12');
+    assert.equal(d.querySelector('#sync-warning-indicator').hidden,false);
     assert.deepEqual(app.errors,[]);
 });
 
@@ -1320,7 +1328,7 @@ test('version is a real immediate hover/focus popover, with click and Escape, no
     const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
     const title=doc.querySelector('#brand-title'),anchor=doc.querySelector('#brand-title-group'),tip=doc.querySelector('#brand-version-info');
     assert.equal(title.textContent,'Better.SMS');assert.equal(title.getAttribute('title'),null);
-    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.19.1');assert.equal(tip.textContent,'BetterSMS 1.19.1');
+    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.19.2');assert.equal(tip.textContent,'BetterSMS 1.19.2');
     assert.equal(tip.hidden,true);anchor.dispatchEvent(new w.Event('pointerenter'));assert.equal(tip.hidden,false);
     anchor.dispatchEvent(new w.Event('pointerleave'));assert.equal(tip.hidden,true);
     title.focus();assert.equal(tip.hidden,false);assert.equal(title.getAttribute('aria-expanded'),'true');
@@ -1447,7 +1455,8 @@ test('calendar breadcrumb uses the visible monthly kind and count, with unknown 
     await waitFor(()=>release);release();await waitFor(()=>count()==='1 項');
     assert.equal(doc.querySelector('#total-count').dataset.known,'true');
     doc.querySelector('#calendar-next').click();assert.equal(count(),'--');
-    await waitFor(()=>doc.querySelector('.calendar-data-incomplete'));assert.equal(count(),'--');
+    await waitFor(()=>/可能不完整/.test(doc.querySelector('[data-warning-group=calendar]')?.textContent || ''));assert.equal(count(),'--');
+    assert.equal(doc.querySelector('.calendar-data-incomplete'),null);assert.equal(doc.querySelector('#sync-info-button').dataset.warningLevel,'error');
     assert.match(doc.querySelector('#total-count').getAttribute('aria-label'),/不完整/);
     doc.querySelector('#calendar-quiz').click();assert.equal(page(),'月曆・小測');assert.equal(count(),'--');
     await waitFor(()=>doc.querySelector('.calendar-agenda') && count()==='3 項');
@@ -1474,11 +1483,11 @@ test('calendar breadcrumb handles cache, failed refresh and late replies without
     releaseDecember();await new Promise(resolve=>setTimeout(resolve,30));
     assert.equal(doc.querySelector('#calendar-month').value,'2026-11');assert.equal(count(),'1 項');
     delayDecember=false;doc.querySelector('#calendar-next').click();assert.equal(count(),'--');
-    await waitFor(()=>doc.querySelector('#calendar-status').classList.contains('is-error'));assert.equal(count(),'--');
+    await waitFor(()=>/未能載入月曆/.test(doc.querySelector('[data-warning-group=calendar]')?.textContent || ''));assert.equal(count(),'--');
     doc.querySelector('#calendar-previous').click();assert.equal(count(),'1 項');
     failNovember=true;doc.querySelector('#calendar-refresh').click();
-    await waitFor(()=>doc.querySelector('#calendar-status').classList.contains('is-error'));
-    assert.equal(count(),'1 項');assert.match(doc.querySelector('#calendar-status').textContent,/保留本次上一次資料/);
+    await waitFor(()=>/保留本次上一次資料/.test(doc.querySelector('[data-warning-group=calendar]')?.textContent || ''));
+    assert.equal(count(),'1 項');assert.equal(doc.querySelector('#sync-info-button').dataset.warningLevel,'error');
     assert.deepEqual(app.errors,[]);
 });
 

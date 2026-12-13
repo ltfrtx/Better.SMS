@@ -914,8 +914,8 @@
   <div class="header">
     <div class="header-main">
       <div id="brand-title-group" class="header-title-group">
-        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.19.1" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
-        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.19.1</div>
+        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.19.2" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
+        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.19.2</div>
       </div>
       <nav id="header-breadcrumb" class="header-breadcrumb" aria-label="目前頁面">
         <span class="breadcrumb-brand">BetterSMS</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
@@ -927,20 +927,22 @@
     <div id="sync-info-anchor" class="sync-info-anchor">
       <button id="sync-info-button" class="sync-info-button" type="button" aria-controls="sync-details" aria-expanded="true">
         <span id="sync-status" class="sync-badge pending" role="status" aria-live="polite">等待 SMS 頁面</span>
+        <span id="sync-warning-indicator" class="sync-warning-indicator" aria-hidden="true" hidden><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6 18 17H2zM10 7v4.5M10 14.1v.1"/></svg><span id="sync-warning-count"></span></span>
         <svg class="sync-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5.5 8 4.5 4.5L14.5 8"></path></svg>
       </button>
-      <div id="sync-details" class="sync-details" role="region" aria-label="同步詳情">
-        <strong class="sync-details-heading">同步詳情</strong>
+      <span id="sync-warning-live" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></span>
+      <div id="sync-details" class="sync-details" role="region" aria-label="同步詳情及警告">
+        <strong class="sync-details-heading">同步詳情及警告</strong>
         <p id="sync-detail-status">等待 SMS 頁面。</p>
         <p id="last-updated" class="update-time">最後更新：尚未同步</p>
         <p id="source-date" class="source-date">尚未載入資料</p>
+        <div id="sync-message" class="sync-warning-groups" hidden></div>
         <a id="open-sms" href="https://sms.twghlkss.edu.hk/student/records.php?feature=homework" target="_blank" rel="noopener noreferrer">開啟 SMS ↗</a>
       </div>
     </div>
       <button id="refresh" class="small-button sync-refresh" type="button" title="重新整理 SMS 資料" aria-label="重新整理 SMS 資料"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.1 8A6.3 6.3 0 0 0 5.5 5.3L3.7 7.1M3.7 3.9v3.2h3.2M3.9 12a6.3 6.3 0 0 0 10.6 2.7l1.8-1.8m0 3.2v-3.2h-3.2"></path></svg><span>刷新</span></button>
     </div>
   </div>
-  <div id="sync-message" class="message" role="status" hidden></div>
   <section id="sync-setup" class="sync-setup" aria-labelledby="sync-setup-title" hidden>
     <h3 id="sync-setup-title">選擇同步方式</h3>
     <p>選一次，之後可在設定更改；未選擇前暫用原本的網頁同步。</p>
@@ -1181,6 +1183,13 @@
     <div class="settings-label"><label for="fetch-from-date">SMS 載入起始日期</label></div>
     <div class="settings-date"><input id="fetch-from-date" type="date"><button id="apply-from-date" class="small-button" type="button">載入</button></div>
     <p class="settings-help">從此日期起載入；選較早日期時會自動更新。</p>
+    <hr class="settings-divider">
+    <fieldset class="ipad-transfer">
+      <legend>匯出到 iPad</legend>
+      <button id="export-ipad" class="small-button" type="button">下載 iPad 私人檔案</button>
+      <p class="settings-help">一次性複製目前已載入的功課、提醒、勾選及選科，不含權杖。檔案含私人資料，請只透過私人方式傳送；不會雙向同步，小測與留堂需在 iPad 重新載入。</p>
+      <p id="ipad-export-status" class="settings-help" role="status" aria-live="polite"></p>
+    </fieldset>
     <hr class="settings-divider">
     <details class="dev-tools" id="developer-tools">
       <summary class="dev-summary">
