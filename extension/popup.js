@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.13.0';
+    const VERSION = '1.13.1';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -537,16 +537,21 @@
 
     function chooseTab(name, focus = false) {
         const previous = state.activeTab;
+        const motion = globalThis.BetterSMSMotion;
+        const previousPane = state.viewMode === 'stacked' && previous === 'homework' ? $('lists-panel') : $(`${previous}-section`);
+        // Only the book effect needs an in-memory, non-interactive visual copy
+        // of the old page; the live content and all other effects stay unchanged.
+        const snapshot = previous !== name && motion && state.motionStyle === 'book' ?
+            motion.capture(previousPane, {clipBelow:$('list-tabs')}) : null;
         state.activeTab = name; saveState(); renderRecords(); updateAnalysisTimer();
         if (calendarUI) { if (name === 'calendar') calendarUI.open(); else calendarUI.close(); }
-        if (previous !== name && globalThis.BetterSMSMotion) {
-            const motion = globalThis.BetterSMSMotion;
+        if (previous !== name && motion) {
             const ids = ['lists-panel', 'homework-section', 'reminders-section', 'analysis-section', 'calendar-section'];
             ids.forEach(id => motion.cancel($(id), 'better-sms-tab'));
             const names = state.viewMode === 'stacked' ? ['homework', 'analysis', 'calendar'] : ['homework', 'reminders', 'analysis', 'calendar'];
             const direction = names.indexOf(name) < names.indexOf(previous) ? -1 : 1;
             const pane = state.viewMode === 'stacked' && name === 'homework' ? $('lists-panel') : $(`${name}-section`);
-            motion.play(pane, { style: state.motionStyle, speed: state.motionSpeed, direction, id: 'better-sms-tab' });
+            motion.play(pane, { style: state.motionStyle, speed: state.motionSpeed, direction, snapshot, clipBelow: $('list-tabs'), id: 'better-sms-tab' });
         }
         if (focus) $(`tab-${name}`).focus();
     }

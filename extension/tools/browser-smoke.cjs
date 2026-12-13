@@ -138,33 +138,75 @@ async function nativePopupProbe(context, worker, regularPage, id) {
     }
     assert.ok(target, 'real toolbar action popup not found');
     const { sessionId } = await cdp.send('Target.attachToTarget', {targetId:target.targetId, flatten:false});
-    const response = new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('native popup inspection timed out')), 5000);
-        const handler = event => {
-            if (event.sessionId !== sessionId) return;
-            const data = JSON.parse(event.message);
-            if (data.id !== 42) return;
-            clearTimeout(timer); cdp.off('Target.receivedMessageFromTarget', handler); resolve(data);
-        };
-        cdp.on('Target.receivedMessageFromTarget', handler);
-    });
-    const expression = `new Promise(resolve => setTimeout(() => {
-        const button = document.querySelector('#settings-button'); button.click();
-        const panel = document.querySelector('#settings-panel'); const r = panel.getBoundingClientRect();
-        resolve({width:innerWidth,height:innerHeight,htmlWidth:document.documentElement.scrollWidth,
-            open:!panel.hidden,left:r.left,right:r.right,hasControls:!!document.querySelector('#motion-style') && !!document.querySelector('#motion-speed')});
-    }, 300))`;
-    await cdp.send('Target.sendMessageToTarget', {sessionId, message:JSON.stringify({id:42, method:'Runtime.evaluate',
-        params:{expression, awaitPromise:true, returnByValue:true}})});
-    const data = await response;
-    assert.ok(!data.error, 'native popup evaluation failed');
-    const result = data.result.result.value;
-    assert.ok(result.width >= 240 && result.width <= 800 && result.height >= 200 && result.height <= 600);
-    assert.equal(result.open, true); assert.equal(result.hasControls, true);
-    assert.ok(result.left >= -1 && result.right <= result.width + 1);
-    assert.ok(result.htmlWidth <= result.width + 1, 'native popup has horizontal overflow');
-    await cdp.send('Target.closeTarget', {targetId:target.targetId});
-    await cdp.detach();
+    let commandId = 41;
+    async function popupCommand(method, params = {}) {
+        const current = ++commandId;
+        const response = new Promise((resolve, reject) => {
+            const timer = setTimeout(() => { cdp.off('Target.receivedMessageFromTarget', handler); reject(new Error('native popup inspection timed out')); }, 6000);
+            const handler = event => {
+                if (event.sessionId !== sessionId) return;
+                const data = JSON.parse(event.message);
+                if (data.id !== current) return;
+                clearTimeout(timer); cdp.off('Target.receivedMessageFromTarget', handler);
+                if (data.error) reject(new Error(`${method}: ${data.error.message}`)); else resolve(data.result);
+            };
+            cdp.on('Target.receivedMessageFromTarget', handler);
+        });
+        await cdp.send('Target.sendMessageToTarget', {sessionId, message:JSON.stringify({id:current, method, params})});
+        return response;
+    }
+    try {
+        await popupCommand('Page.enable');
+        const expression = `new Promise(resolve => setTimeout(() => {
+            const button = document.querySelector('#settings-button'); button.click();
+            const settings = document.querySelector('#settings-panel'); const r = settings.getBoundingClientRect();
+            const before = {width:innerWidth,height:innerHeight,htmlWidth:document.documentElement.scrollWidth,
+                open:!settings.hidden,left:r.left,right:r.right,hasControls:!!document.querySelector('#motion-style') && !!document.querySelector('#motion-speed')};
+            const style = document.querySelector('#motion-style'), speed = document.querySelector('#motion-speed');
+            style.value = 'book'; style.dispatchEvent(new Event('change', {bubbles:true}));
+            speed.value = 'slow'; speed.dispatchEvent(new Event('change', {bubbles:true}));
+            document.querySelector('#settings-close').click();
+            setTimeout(() => {
+                document.querySelector('#tab-analysis').click();
+                const panel = document.querySelector('#analysis-section');
+                const animation = panel.getAnimations().find(a => a.id === 'better-sms-tab');
+                if (!animation) { resolve({...before, error:'no native book animation'}); return; }
+                animation.pause(); animation.currentTime = animation.effect.getTiming().duration / 2;
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    const nav = document.querySelector('#list-tabs').getBoundingClientRect();
+                    const host = document.querySelector('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]');
+                    const box = host && host.getBoundingClientRect();
+                    const target = document.elementFromPoint(nav.left + nav.width * .5, nav.top + nav.height * .5);
+                    resolve({...before, selected:document.querySelector('#tab-analysis').getAttribute('aria-selected'),
+                        duration:animation.effect.getTiming().duration, transform:getComputedStyle(panel).transform,
+                        overlay:!!host, direction:host && host.dataset.direction, progress:host && host.dataset.progress,
+                        overlayTop:box && box.top, tabsBottom:nav.bottom, tabHit:!!target.closest('#list-tabs'),
+                        previewLeftovers:document.querySelectorAll('[data-better-sms-book-overlay][data-animation-id="better-sms-motion-preview"]').length});
+                }));
+            }, 80);
+        }, 300))`;
+        const data = await popupCommand('Runtime.evaluate', {expression, awaitPromise:true, returnByValue:true});
+        assert.ok(!data.exceptionDetails, `native popup evaluation failed: ${JSON.stringify(data.exceptionDetails)}`);
+        const result = data.result.value;
+        assert.ok(!result.error, result.error);
+        assert.ok(result.width >= 240 && result.width <= 800 && result.height >= 200 && result.height <= 600);
+        assert.equal(result.open, true); assert.equal(result.hasControls, true);
+        assert.ok(result.left >= -1 && result.right <= result.width + 1);
+        assert.ok(result.htmlWidth <= result.width + 1, 'native popup has horizontal overflow');
+        assert.equal(result.selected, 'true'); assert.equal(result.duration, 520);
+        assert.equal(result.transform, 'none'); assert.equal(result.overlay, true);
+        assert.equal(result.direction, 'forward'); assert.ok(Number(result.progress) > .35 && Number(result.progress) < .65);
+        assert.ok(result.overlayTop >= result.tabsBottom - .5, 'native popup curl reached its tabs');
+        assert.equal(result.tabHit, true); assert.equal(result.previewLeftovers, 0);
+        if (screens) {
+            fs.mkdirSync(screens, {recursive:true});
+            const shot = await popupCommand('Page.captureScreenshot', {format:'png', fromSurface:true});
+            fs.writeFileSync(path.join(screens, 'native-popup-book-slow.png'), Buffer.from(shot.data, 'base64'));
+        }
+    } finally {
+        await cdp.send('Target.closeTarget', {targetId:target.targetId}).catch(() => {});
+        await cdp.detach();
+    }
 }
 
 async function measurePressedSummary(page, selector) {
@@ -197,17 +239,88 @@ async function clickAndInspect(page, selector, paneId, freeze = false) {
         const pane = document.getElementById(paneId);
         const animation = pane.getAnimations().find(a => a.id === 'better-sms-tab');
         if (animation && freeze) { animation.pause(); animation.currentTime = animation.effect.getTiming().duration / 2; }
+        const host = document.querySelector('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]');
+        const nav = document.querySelector('#list-tabs').getBoundingClientRect();
+        const box = host && host.getBoundingClientRect();
         return { selected:document.querySelector(selector).getAttribute('aria-selected'), hidden:pane.hidden,
             animation:animation ? {duration:animation.effect.getTiming().duration, frames:animation.effect.getKeyframes()} : null,
+            scene:host ? {direction:host.dataset.direction, top:box.top, bottom:box.bottom, tabsBottom:nav.bottom, liveTransform:getComputedStyle(pane).transform} : null,
             log:window.__betterSmsAnimationLog.map(item => item.elementId) };
     }, {selector,paneId,freeze});
 }
 function checkFrame(style, result, sign = 1) {
     assert.ok(result.animation, `${style} transition was not played`);
-    const transform = result.animation.frames[0].transform;
-    if (style === 'book') assert.match(transform, sign > 0 ? /rotateY\(-28deg\)/ : /rotateY\(28deg\)/);
+    const frame = result.animation.frames[0], transform = frame.transform;
+    if (style === 'book') {
+        assert.equal(frame['--better-sms-book-progress'], '0');
+        assert.ok(!transform || transform === 'none', 'book must not transform the real panel');
+        if (result.scene) {
+            assert.equal(result.scene.direction, sign > 0 ? 'forward' : 'backward');
+            assert.equal(result.scene.liveTransform, 'none');
+            assert.ok(result.scene.top >= result.scene.tabsBottom - .5, 'curl overlaps the tab bar');
+        }
+    }
     if (style === 'slide') assert.match(transform, sign > 0 ? /translateX\(22px\)/ : /translateX\(-22px\)/);
     if (style === 'fade') assert.match(transform, /translateY\(4px\)/);
+}
+
+// Pause the actual slow transition at seven moments. Inspect the clipped
+// overlay, hit-testing, selection and real panel geometry in both directions.
+async function verifyCurlFrames(page, from, to, paneId, direction, label) {
+    await page.evaluate(name => document.getElementById(`tab-${name}`).click(), from);
+    await page.waitForTimeout(40);
+    const initial = await page.evaluate(({to,paneId}) => {
+        document.getElementById(`tab-${to}`).click();
+        const pane = document.getElementById(paneId);
+        const a = pane.getAnimations().find(item => item.id === 'better-sms-tab');
+        if (!a) return null;
+        a.pause(); window.__bookGeometryAnimation = a;
+        const nav = document.getElementById('list-tabs').getBoundingClientRect();
+        return {left:nav.left, top:nav.top, right:nav.right, bottom:nav.bottom};
+    }, {to,paneId});
+    assert.ok(initial, `${label}: missing slow book animation`);
+    let previousProgress = -1;
+    for (const fraction of [.08,.20,.35,.50,.65,.80,.94]) {
+        await page.evaluate(fraction => { const a = window.__bookGeometryAnimation; a.currentTime = a.effect.getTiming().duration * fraction; }, fraction);
+        await page.waitForTimeout(45);
+        const measured = await page.evaluate(({paneId,to}) => {
+            const pane=document.getElementById(paneId), nav=document.getElementById('list-tabs').getBoundingClientRect();
+            const host=document.querySelector('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]');
+            if (!host) return null;
+            const box=host.getBoundingClientRect(), shadow=host.shadowRoot;
+            const hit=document.elementFromPoint(nav.left+nav.width/2,nav.top+nav.height/2);
+            const snapshot=shadow.querySelector('[part="page-front"] > :first-child');
+            return {nav:{left:nav.left,top:nav.top,right:nav.right,bottom:nav.bottom},
+                box:{left:box.left,top:box.top,right:box.right,bottom:box.bottom}, direction:host.dataset.direction,
+                progress:Number(host.dataset.progress), liveTransform:getComputedStyle(pane).transform,
+                selected:document.getElementById(`tab-${to}`).getAttribute('aria-selected'),
+                hostCount:document.querySelectorAll('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]').length,
+                hidden:host.getAttribute('aria-hidden'), inert:snapshot && snapshot.inert,
+                uniquePanel:document.querySelectorAll(`#${paneId}`).length,
+                paneRight:pane.getBoundingClientRect().right, navTransform:getComputedStyle(document.getElementById('list-tabs')).transform,
+                clip:shadow.querySelector('[part="page-front"]').style.clipPath,
+                path:shadow.querySelector('svg[data-better-sms-curl] path').getAttribute('d'), hitTab:!!hit.closest('#list-tabs')};
+        }, {paneId,to});
+        assert.ok(measured, `${label}: overlay disappeared at ${fraction}`);
+        assert.equal(measured.direction,direction); assert.equal(measured.liveTransform,'none');
+        assert.equal(measured.selected,'true'); assert.equal(measured.hidden,'true'); assert.equal(measured.inert,true);
+        assert.equal(measured.hostCount,1); assert.equal(measured.uniquePanel,1); assert.equal(measured.hitTab,true);
+        assert.ok(measured.box.top >= measured.nav.bottom - .5, `${label}: curl overlaps the tab bar`);
+        assert.ok(measured.box.left >= -1 && measured.box.right <= await page.evaluate(() => innerWidth) + 1);
+        assert.ok(measured.box.bottom <= await page.evaluate(() => innerHeight) + .5);
+        // The browser may add/remove its 15px scrollbar as calendar data
+        // arrives. It may resize the row but must never rotate or move it up.
+        for (const key of ['left','top','bottom']) assert.ok(Math.abs(measured.nav[key]-initial[key]) < .5, `${label}: tab bar moved: ${key} ${initial[key]} → ${measured.nav[key]}`);
+        assert.equal(measured.navTransform,'none');
+        assert.ok(Math.abs(measured.box.right-measured.paneRight) < 1, `${label}: curl did not follow the content width`);
+        assert.match(measured.clip,/^polygon\(/); assert.match(measured.path,/^M /);
+        assert.ok(measured.progress > previousProgress, `${label}: curl progress is not increasing`);
+        previousProgress=measured.progress;
+        if (screens && [.20,.50,.80].includes(fraction)) await screenshot(page,`curl-${label}-${Math.round(fraction*100)}.png`);
+    }
+    await page.evaluate(() => window.__bookGeometryAnimation.finish());
+    await page.waitForTimeout(40);
+    assert.equal(await page.locator('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]').count(),0);
 }
 
 async function mainBrowser() {
@@ -252,6 +365,25 @@ async function mainBrowser() {
         await page.locator('#tab-homework').click();
         console.log('PASS: both date summaries stay fixed on press, expand and share filter state');
 
+        // Inspect real in-page animation frames with fictional records. The
+        // native toolbar action is separately exercised by nativePopupProbe.
+        await settings(page);
+        await page.locator('#motion-style').selectOption('book');
+        await page.locator('#motion-speed').selectOption('slow');
+        await closeSettings(page);
+        await verifyCurlFrames(page,'homework','analysis','analysis-section','forward','wide-light-forward');
+        await verifyCurlFrames(page,'analysis','homework','homework-section','backward','wide-light-backward');
+        await verifyCurlFrames(page,'homework','calendar','calendar-section','forward','wide-calendar-forward');
+        await page.locator('#calendar-content .calendar-grid').waitFor({state:'visible'});
+        await verifyCurlFrames(page,'calendar','homework','homework-section','backward','wide-calendar-backward');
+        await settings(page); await page.locator('input[name="theme"][value="dark"]').check(); await closeSettings(page);
+        await verifyCurlFrames(page,'homework','analysis','analysis-section','forward','wide-dark-forward');
+        await page.setViewportSize({width:320,height:480}); await page.waitForTimeout(160);
+        await verifyCurlFrames(page,'analysis','homework','homework-section','backward','narrow-dark-backward');
+        await settings(page); await page.locator('input[name="theme"][value="light"]').check(); await closeSettings(page);
+        await page.setViewportSize({width:800,height:600}); await page.waitForTimeout(160);
+        console.log('PASS: slow curl is clipped below stationary tabs in both directions, light/dark and narrow; seven frames each');
+
         await settings(page);
         assert.deepEqual(await page.locator('#motion-style option').allTextContents(), ['翻書頁','左右滑動','柔和淡入','關閉']);
         assert.deepEqual(await page.locator('#motion-speed option').allTextContents(), ['快','中','慢']);
@@ -269,6 +401,16 @@ async function mainBrowser() {
                 });
                 assert.ok(preview); assert.equal(preview.duration,duration);
                 checkFrame(style, {animation:preview});
+                if (style === 'book') {
+                    const box = await page.evaluate(() => {
+                        const host=document.querySelector('[data-better-sms-book-overlay][data-animation-id="better-sms-motion-preview"]');
+                        const card=document.getElementById('motion-preview-card').getBoundingClientRect();
+                        const r=host && host.getBoundingClientRect();
+                        return host && {z:getComputedStyle(host).zIndex,top:r.top,bottom:r.bottom,cardTop:card.top,cardBottom:card.bottom};
+                    });
+                    assert.ok(box); assert.equal(box.z,'7');
+                    assert.ok(Math.abs(box.top-box.cardTop)<1 && Math.abs(box.bottom-box.cardBottom)<1);
+                }
                 await closeSettings(page);
                 await page.evaluate(() => document.querySelector('#tab-homework').click());
                 const freeze = Boolean(screens && speed === 'slow');
@@ -313,6 +455,7 @@ async function mainBrowser() {
         await page.emulateMedia({reducedMotion:'reduce'});
         await page.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches &&
             !document.getAnimations().some(a => ['better-sms-tab','better-sms-click','better-sms-motion-preview'].includes(a.id)));
+        assert.equal(await page.locator('[data-better-sms-book-overlay]').count(),0);
         const reduced = await clickAndInspect(page,'#tab-homework','homework-section');
         assert.equal(reduced.animation,null); assert.equal(reduced.log.includes('tab-homework'),false);
         await settings(page);
@@ -344,12 +487,22 @@ async function mainBrowser() {
                 active:ids.flatMap(id => document.getElementById(id).getAnimations().filter(a=>a.id==='better-sms-tab').map(()=>id)) };
         });
         assert.equal(rapid.selected,'tab-homework'); assert.deepEqual(rapid.active,['homework-section']);
+        assert.equal(await page.locator('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]').count(),1);
         await page.locator('#tab-homework').focus(); await page.keyboard.press('ArrowRight');
         assert.equal(await page.locator('#tab-reminders').getAttribute('aria-selected'),'true');
         assert.equal(await page.evaluate(() => document.activeElement.id),'tab-reminders');
         await page.keyboard.press('End'); assert.equal(await page.locator('#tab-calendar').getAttribute('aria-selected'),'true');
         await page.keyboard.press('Home'); assert.equal(await page.locator('#tab-homework').getAttribute('aria-selected'),'true');
         console.log('PASS: stacked mode, rapid tab switching and keyboard navigation');
+
+        // A quick click on the new page interrupts the visual copy, then the
+        // native control still receives the same click.
+        await page.evaluate(() => document.querySelector('#tab-analysis').click());
+        await page.locator('#analysis-date-accordion > summary').click();
+        assert.equal(await page.locator('#analysis-date-accordion').evaluate(el => el.open),true);
+        assert.equal(await page.locator('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]').count(),0);
+        await page.locator('#analysis-date-accordion > summary').click();
+        console.log('PASS: interaction during a curl immediately reveals the live control and is not lost');
 
         await page.locator('#tab-calendar').click();
         assert.doesNotMatch(await page.locator('#tab-calendar').textContent(),/Beta|正在適配/i);
@@ -401,6 +554,41 @@ async function mainBrowser() {
         assert.equal(data.savedState.futureFlag,'fictional-preserved-value');
         assert.deepEqual(errors,[]);
         console.log('PASS: replayed tutorial and motion changes preserve fictional profile and completion data');
+
+        // Long fictional lists can make Chrome clamp scroll position when a
+        // shorter tab is selected. Test geometry after that layout change too.
+        await settings(page);
+        await page.locator('#motion-style').selectOption('book');
+        await page.locator('#motion-speed').selectOption('slow');
+        await closeSettings(page);
+        await page.evaluate(() => document.getElementById('tab-homework').click());
+        await page.evaluate(() => new Promise(resolve => chrome.storage.local.get(['homeworkList'], result => {
+            const source = result.homeworkList || [];
+            const list = Array.from({length:200}, (_, index) => ({...source[index % source.length], content:`虛構壓力測試 ${index + 1}`}));
+            chrome.storage.local.set({homeworkList:list}, resolve);
+        })));
+        await page.waitForFunction(() => document.querySelectorAll('#hw-list .hw-card').length === 200);
+        await page.evaluate(() => { document.body.scrollTop = document.body.scrollHeight; });
+        await page.waitForTimeout(100);
+        const longList = await page.evaluate(() => {
+            const start=performance.now(); document.querySelector('#tab-analysis').click();
+            const elapsed=performance.now()-start;
+            const nav=document.getElementById('list-tabs').getBoundingClientRect();
+            const header=document.querySelector('.header').getBoundingClientRect();
+            const host=document.querySelector('[data-better-sms-book-overlay][data-animation-id="better-sms-tab"]');
+            const box=host && host.getBoundingClientRect();
+            return {elapsed,host:!!host,top:box && box.top,navBottom:nav.bottom,headerBottom:header.bottom,
+                targetTransform:getComputedStyle(document.getElementById('analysis-section')).transform,
+                selected:document.querySelector('#tab-analysis').getAttribute('aria-selected')};
+        });
+        assert.equal(longList.selected,'true'); assert.equal(longList.targetTransform,'none');
+        if (longList.host) assert.ok(longList.top >= Math.max(0,longList.navBottom,longList.headerBottom)-.5,
+            'scroll-clamped curl overlaps the tab bar or sticky header');
+        assert.ok(longList.elapsed < 5000, 'long-list transition did not return promptly');
+        await page.waitForTimeout(650);
+        assert.equal(await page.locator('[data-better-sms-book-overlay]').count(),0);
+        assert.deepEqual(errors,[]);
+        console.log(`PASS: 200 fictional records, scroll-clamped transition and cleanup (${Math.round(longList.elapsed)} ms synchronous)`);
     } finally { await context.close(); }
 }
 
@@ -417,6 +605,7 @@ async function upgradeBrowser(oldExtension, index) {
         const id = await item.getAttribute('id'); assert.ok(id);
         const page = await context.newPage(); await page.goto(`chrome-extension://${id}/popup.html`);
         const oldState = {...originalState, mathGroup:'Gp6', viewMode:'stacked', theme:'dark'};
+        if (oldVersion === '1.13.0') { oldState.motionStyle = 'book'; oldState.motionSpeed = 'slow'; }
         const seed = {savedState:oldState, completedHomeworkMap:{[completedId]:true}};
         if (oldVersion !== '1.10.1') seed.betterSmsTutorialV1 = 'done';
         await page.evaluate(seed => chrome.storage.local.set(seed),seed);
@@ -444,7 +633,7 @@ async function upgradeBrowser(oldExtension, index) {
         assert.equal(await updatedPage.locator('#tutorial-layer').isHidden(),true);
         assert.notEqual(after.betterSmsTutorialV1,'pending');
         assert.equal(await updatedPage.locator('#motion-style').inputValue(),'book');
-        assert.equal(await updatedPage.locator('#motion-speed').inputValue(),'normal');
+        assert.equal(await updatedPage.locator('#motion-speed').inputValue(),oldVersion === '1.13.0' ? 'slow' : 'normal');
         console.log(`PASS: Chrome same-ID update ${oldVersion} → ${version}, settings and completion preserved`);
     } finally { await context.close(); }
 }
