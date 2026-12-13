@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>Better.SMS</title>
+  <link rel="stylesheet" href="tutorial.css">
   <style>
     * { box-sizing: border-box; }
 
@@ -450,13 +451,15 @@
     .tab-beta { color: #b45309; font-size: 10px; }
     #analysis-section { border: 1px solid #dbe5ef; border-radius: 8px; background: #fff; overflow: hidden; }
     .analysis-toolbar { padding: 10px; background: #f8fcff; border-bottom: 1px solid #dbe5ef; }
-    .analysis-title { color: #0369a1; font-size: 12px; font-weight: 700; margin-bottom: 8px; }
+    .analysis-title { display:flex; align-items:center; gap:7px; color:#0369a1; font-size:12px; font-weight:700; margin-bottom:8px; }
+    .analysis-title-icon { display:grid; place-items:center; flex:none; width:26px; height:26px; color:#0674b2; background:#e6f6ff; border:1px solid #c6eafc; border-radius:8px; }
+    .analysis-title-icon svg { display:block; width:18px; height:18px; }
+    html[data-theme="dark"] .analysis-title-icon { color:#a8e2ff; background:#173952; border-color:#31617d; }
     .analysis-toolbar .date-filter-group { margin-bottom: 8px; }
     .analysis-toolbar .custom-date-row { margin: 0; }
     .analysis-date-box { margin-bottom: 0; }
     .analysis-filter-help { margin: 6px 0 0; color: #64748b; font-size: 10px; line-height: 1.45; }
     .analysis-content { padding: 10px; }
-    .analysis-scope { margin: 0 0 8px; color: #64748b; font-size: 10px; line-height: 1.5; }
     .analysis-empty { padding: 20px 8px; border-radius: 6px; background: #f8fafc; text-align: center; color: #64748b; font-size: 11px; line-height: 1.5; }
     .analysis-hero { padding: 10px; border-radius: 8px; background: #eff8ff; border: 1px solid #d5edfb; }
     .analysis-hero-label { font-size: 10px; color: #475569; font-weight: 600; }
@@ -538,7 +541,7 @@
       .analysis-donut { width: 140px; height: 140px; flex: 0 0 140px; }
       .analysis-legend { max-height: 180px; }
       .analysis-legend-label, .analysis-legend-label small, .analysis-day-date, .analysis-task-title { font-size: 12px; }
-      .analysis-scope, .analysis-hero-label, .analysis-hero-note, .analysis-metric small,
+      .analysis-hero-label, .analysis-hero-note, .analysis-metric small,
       .analysis-alert, .analysis-note, .analysis-insight, .analysis-day-total, .analysis-task-content,
       .analysis-task-date, .analysis-task-warning { font-size: 11px; }
     }
@@ -581,7 +584,7 @@
     html[data-theme="dark"] .chevron-icon, html[data-theme="dark"] .tab-count,
     html[data-theme="dark"] .profile-help, html[data-theme="dark"] .settings-help,
     html[data-theme="dark"] .layout-choice small, html[data-theme="dark"] .analysis-filter-help,
-    html[data-theme="dark"] .analysis-scope, html[data-theme="dark"] .analysis-hero-note,
+    html[data-theme="dark"] .analysis-hero-note,
     html[data-theme="dark"] .analysis-metric small, html[data-theme="dark"] .analysis-legend-label small,
     html[data-theme="dark"] .analysis-task-date, html[data-theme="dark"] .dev-mode-state,
     html[data-theme="dark"] .dev-help, html[data-theme="dark"] .footer,
@@ -644,7 +647,6 @@
     .calendar-month-controls { display:flex; align-items:center; gap:6px; margin-top:9px; }
     .calendar-month-controls input { min-width:0; border:1px solid #cbd5e1; border-radius:5px; padding:5px 7px; background:#fff; color:#334155; }
     .calendar-month-controls button { min-height:32px; }
-    .calendar-help { margin:8px 0 0; font-size:10px; color:#64748b; line-height:1.5; }
     .calendar-status { margin:10px 10px 0; color:#64748b; font-size:11px; overflow-wrap:anywhere; }
     .calendar-status.is-error { color:#92400e; padding:7px 8px; border:1px solid #fde68a; background:#fffbeb; border-radius:6px; }
     .calendar-content { padding:10px; }
@@ -694,7 +696,7 @@
     html[data-theme="dark"] .calendar-toolbar, html[data-theme="dark"] .calendar-mode, html[data-theme="dark"] .calendar-empty { background:#1b2b40; border-color:#34475f; }
     html[data-theme="dark"] .calendar-mode button { color:#b5c6d8; } html[data-theme="dark"] .calendar-mode button[aria-pressed="true"] { background:#2a425d; color:#b8e8ff; }
     html[data-theme="dark"] .calendar-month-controls input { background:#1b2b40; border-color:#4b5e76; color:#e4eef8; }
-    html[data-theme="dark"] .calendar-help,html[data-theme="dark"] .calendar-status,html[data-theme="dark"] .calendar-summary,html[data-theme="dark"] .calendar-author,html[data-theme="dark"] .calendar-closure { color:#b4c5d5; }
+    html[data-theme="dark"] .calendar-status,html[data-theme="dark"] .calendar-summary,html[data-theme="dark"] .calendar-author,html[data-theme="dark"] .calendar-closure { color:#b4c5d5; }
     html[data-theme="dark"] .calendar-cell.is-outside,html[data-theme="dark"] .calendar-cell.is-non-school { background:#1b2b40; color:#b4c5d5; }
     html[data-theme="dark"] .calendar-agenda-item,html[data-theme="dark"] .calendar-grid,html[data-theme="dark"] .calendar-dialog-header { border-color:#40516a; }
     html[data-theme="dark"] .calendar-agenda-notes { color:#d6e4ef; }
@@ -736,22 +738,136 @@
     @media (max-width:749px) { .profile-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:11px; } }
     @media (max-width:450px) { .profile-grid { grid-template-columns:minmax(0, 1fr); } }
 
-    /* Beta is limited to the calendar; the existing analysis remains unchanged. */
-    .calendar-tab-beta { display:inline-block; margin-left:3px; padding:2px 5px; border-radius:5px; color:#986000; background:#fff2d2; font-size:9px; font-weight:700; line-height:1; vertical-align:1px; }
     .calendar-toolbar-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
     .calendar-toolbar-top .calendar-mode { flex:1; min-width:0; }
-    .calendar-beta-note { display:flex; align-items:center; gap:5px; flex:none; font-size:11px; color:#8a5b0c; }
-    .calendar-beta-note span:first-child { border-radius:5px; padding:3px 6px; background:#fff2d2; color:#986000; font-size:10px; font-weight:700; }
-    html[data-theme="dark"] .calendar-tab-beta, html[data-theme="dark"] .calendar-beta-note span:first-child { color:#ffe0a1; background:#5a401b; }
-    html[data-theme="dark"] .calendar-beta-note { color:#f4d39b; }
+
+    /* Compact transition settings and a self-contained example preview. */
+    .motion-settings-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:9px; }
+    .motion-settings-grid label { display:flex; flex-direction:column; gap:5px; color:#64748b; font-size:11px; font-weight:600; }
+    .motion-settings-grid select { width:100%; min-width:0; min-height:32px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; font:inherit; cursor:pointer; }
+    .motion-speed-control { min-width:0; }
+    .motion-speed-control label { flex-direction:row; justify-content:space-between; }
+    .motion-speed-control label span { color:#0369a1; }
+    .motion-speed-control input[type="range"] { appearance:none; display:block; width:100%; height:22px; margin:1px 0 0; padding:0; background:transparent; cursor:pointer; }
+    .motion-speed-control input[type="range"]::-webkit-slider-runnable-track { height:5px; border-radius:9px; background:linear-gradient(to right,#0284c7 0%,#0284c7 var(--motion-progress,50%),#d7e6f0 var(--motion-progress,50%),#d7e6f0 100%); }
+    .motion-speed-control input[type="range"]::-webkit-slider-thumb { appearance:none; width:15px; height:15px; margin-top:-5px; border:2px solid #fff; border-radius:50%; background:#0284c7; box-shadow:0 0 0 1px #0284c7,0 2px 5px rgba(3,105,161,.2); }
+    .motion-speed-control input[type="range"]:disabled { cursor:not-allowed; }
+    .motion-speed-control input[type="range"]:focus-visible { border-radius:4px; }
+    .motion-speed-control.is-disabled { opacity:.5; }
+    .motion-speed-marks { display:flex; justify-content:space-between; margin-top:4px; padding:0 1px; color:#64748b; font-size:10px; line-height:1; }
+    .quick-filter-row .profile-content[inert] { pointer-events:none; }
+    .motion-preview-row { display:flex; align-items:center; gap:9px; margin-top:9px; }
+    .motion-preview-frame { display:grid; place-items:center; flex:1; min-width:0; height:42px; overflow:hidden; border:1px solid #d9ebf7; border-radius:8px; background:#f1f9fe; }
+    .motion-preview-card { display:flex; align-items:center; gap:7px; width:80%; height:28px; padding:0 9px; border:1px solid #d6eaf6; border-radius:6px; color:#40728e; background:#fff; box-shadow:0 2px 5px rgba(3,105,161,.08); font-size:11px; font-weight:650; }
+    .motion-preview-dot { flex:none; width:8px; height:8px; border-radius:50%; background:#38a8dd; }
+    .motion-status { margin:6px 0 0; color:#64748b; font-size:10px; line-height:1.45; }
+    html[data-theme="dark"] .motion-settings-grid label, html[data-theme="dark"] .motion-status { color:#b5c6d8; }
+    html[data-theme="dark"] .motion-settings-grid select { color:#e4eef8; background:#1b2b40; border-color:#4b5e76; }
+    html[data-theme="dark"] .motion-speed-control label span { color:#7dd3fc; }
+    html[data-theme="dark"] .motion-speed-marks { color:#b5c6d8; }
+    html[data-theme="dark"] .motion-speed-control input[type="range"]::-webkit-slider-runnable-track { background:linear-gradient(to right,#38bdf8 0%,#38bdf8 var(--motion-progress,50%),#38536a var(--motion-progress,50%),#38536a 100%); }
+    html[data-theme="dark"] .motion-speed-control input[type="range"]::-webkit-slider-thumb { background:#38bdf8; border-color:#20344a; box-shadow:0 0 0 1px #38bdf8,0 2px 5px rgba(0,0,0,.2); }
+    html[data-theme="dark"] .motion-preview-frame { background:#132b40; border-color:#34516b; }
+    html[data-theme="dark"] .motion-preview-card { color:#c2e8ff; background:#223c52; border-color:#41657c; }
+
+
+    /* Liquid Glass is limited to the navigation layer; records and controls
+       beneath stay flat, readable and fully interactive. */
+    .liquid-definitions { position:absolute; width:0; height:0; overflow:hidden; pointer-events:none; }
+    .list-tabs { position:relative; isolation:isolate; touch-action:pan-y pinch-zoom; user-select:none; }
+    .liquid-glass-indicator { display:none; position:absolute; left:0; top:0; z-index:0; pointer-events:none;
+      border-radius:999px; box-sizing:border-box; will-change:transform,width,height;
+      border:1px solid rgba(255,255,255,.76);
+      background:linear-gradient(155deg,rgba(255,255,255,.60) 0%,rgba(246,253,255,.25) 38%,rgba(150,221,251,.14) 68%,rgba(255,255,255,.48) 100%);
+      -webkit-backdrop-filter:blur(2px) saturate(1.32); backdrop-filter:blur(2px) saturate(1.32);
+      box-shadow:inset 0 1px 1px rgba(255,255,255,.98),inset 0 -1px 3px rgba(65,156,206,.22),
+        0 3px 9px rgba(28,98,139,.19),0 1px 2px rgba(33,102,145,.13);
+    }
+    .liquid-glass-indicator::before, .liquid-glass-indicator::after { content:""; position:absolute; pointer-events:none; border-radius:inherit; }
+    .liquid-glass-indicator::before { inset:1px 4px auto; height:40%;
+      background:linear-gradient(180deg,rgba(255,255,255,.46),rgba(255,255,255,0)); }
+    .liquid-glass-indicator::after { inset:1px; border:1px solid rgba(255,255,255,.28);
+      box-shadow:inset 2px 0 3px rgba(255,255,255,.26),inset -2px 0 3px rgba(76,163,208,.18); }
+    .liquid-glass-indicator[data-lens="ready"] { -webkit-backdrop-filter:url(#better-sms-liquid-lens) blur(1px) saturate(1.32);
+      backdrop-filter:url(#better-sms-liquid-lens) blur(1px) saturate(1.32); }
+    html[data-motion-style="glass"] .list-tabs { border-radius:14px;
+      background:radial-gradient(ellipse at 20% 0%,rgba(255,255,255,.76),transparent 42%),
+        linear-gradient(116deg,#d9edf9 0%,#e8f6fc 35%,#d5e9f4 68%,#e9f6fb 100%);
+      box-shadow:inset 0 0 0 1px rgba(101,163,194,.23),inset 0 1px 4px rgba(255,255,255,.65);
+    }
+    html[data-motion-style="glass"] .liquid-glass-indicator[data-ready="true"] { display:block; }
+    html[data-motion-style="glass"] .list-tab { position:relative; z-index:1; border-radius:11px; }
+    html[data-motion-style="glass"] .list-tabs[data-glass-ready="true"] .list-tab[aria-selected="true"] { background:transparent; box-shadow:none; color:#075985; }
+    html[data-motion-style="glass"] .list-tab:focus-visible { outline:2px solid #0284c7; outline-offset:-3px; }
+    html[data-motion-style="glass"] .list-tabs[data-dragging="true"] .liquid-glass-indicator {
+      box-shadow:inset 0 1px 2px rgba(255,255,255,1),inset 0 -2px 4px rgba(54,161,213,.24),
+        0 5px 14px rgba(20,102,151,.27),0 2px 4px rgba(20,102,151,.14);
+    }
+    html[data-theme="dark"][data-motion-style="glass"] .list-tabs {
+      background:radial-gradient(ellipse at 20% 0%,rgba(122,199,234,.17),transparent 44%),
+        linear-gradient(116deg,#1c3248,#254459 47%,#1b3045 75%,#203b51);
+      box-shadow:inset 0 0 0 1px rgba(150,204,232,.17),inset 0 1px 4px rgba(162,219,248,.08);
+    }
+    html[data-theme="dark"][data-motion-style="glass"] .liquid-glass-indicator {
+      border-color:rgba(206,241,255,.36);
+      background:linear-gradient(155deg,rgba(190,235,255,.28),rgba(129,201,239,.11) 45%,rgba(83,170,220,.18) 72%,rgba(208,243,255,.20));
+      box-shadow:inset 0 1px 1px rgba(220,247,255,.48),inset 0 -1px 4px rgba(81,162,211,.30),0 4px 12px rgba(0,8,20,.42);
+    }
+    html[data-theme="dark"][data-motion-style="glass"] .list-tabs[data-glass-ready="true"] .list-tab[aria-selected="true"] { background:transparent; box-shadow:none; color:#e4f7ff; }
+    html[data-theme="dark"][data-motion-style="glass"] .list-tab:focus-visible { outline-color:#7dd3fc; }
+    @media (prefers-reduced-transparency: reduce) {
+      html[data-motion-style="glass"] .liquid-glass-indicator { background:#f4fbff; -webkit-backdrop-filter:none; backdrop-filter:none; }
+      html[data-theme="dark"][data-motion-style="glass"] .liquid-glass-indicator { background:#29475f; }
+    }
+    @media (forced-colors: active) {
+      html[data-motion-style="glass"] .liquid-glass-indicator { background:Highlight; border:1px solid Highlight; -webkit-backdrop-filter:none; backdrop-filter:none; }
+      html[data-motion-style="glass"] .list-tabs[data-glass-ready="true"] .list-tab[aria-selected="true"] { color:HighlightText; }
+    }
+    .motion-preview-frame[data-motion-style="glass"] { background:linear-gradient(120deg,#d5eefb,#f5fbff 45%,#cfe9f6); }
+    .motion-preview-frame[data-motion-style="glass"] .motion-preview-card { border-radius:18px;
+      background:linear-gradient(155deg,rgba(255,255,255,.72),rgba(228,247,255,.32));
+      border-color:rgba(255,255,255,.88); box-shadow:inset 0 1px 2px #fff,0 3px 8px rgba(29,113,159,.18);
+      -webkit-backdrop-filter:blur(3px) saturate(1.3); backdrop-filter:blur(3px) saturate(1.3); }
+    html[data-theme="dark"] .motion-preview-frame[data-motion-style="glass"] { background:linear-gradient(120deg,#16344a,#28536b,#19354b); }
+    html[data-theme="dark"] .motion-preview-frame[data-motion-style="glass"] .motion-preview-card {
+      color:#e4f7ff; border-color:rgba(211,244,255,.42); background:linear-gradient(155deg,rgba(187,232,255,.28),rgba(100,173,212,.16));
+      box-shadow:inset 0 1px 2px rgba(224,249,255,.34),0 3px 8px rgba(0,0,0,.28); }
+
+    /* An expanding summary changes colour on press but never changes size. */
+    .date-summary:active, .profile-summary:active { background:#dbeafe; }
+    html[data-theme="dark"] .date-summary:active, html[data-theme="dark"] .profile-summary:active { background:#33536d; }
+
+    /* Click feedback for buttons; native expanding summaries never shrink. */
+    @media (prefers-reduced-motion: no-preference) {
+      button:not(:disabled) {
+        transition:transform .14s cubic-bezier(.2,.7,.3,1), background-color .18s ease,
+          color .18s ease, border-color .18s ease, box-shadow .18s ease;
+      }
+      .date-summary, .profile-summary { transition:background-color .18s ease, color .18s ease; }
+      button:not(:disabled):active { transform:scale(.97); }
+    }
+    @media (hover:hover) {
+      .list-tab:not([aria-selected="true"]):hover, .calendar-mode button:not([aria-pressed="true"]):hover {
+        color:#0369a1; background:rgba(255,255,255,.62);
+      }
+      html[data-theme="dark"] .list-tab:not([aria-selected="true"]):hover,
+      html[data-theme="dark"] .calendar-mode button:not([aria-pressed="true"]):hover {
+        color:#c9ebff; background:rgba(96,165,210,.13);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important; scroll-behavior:auto !important; }
+    }
 
   </style>
+  <link rel="stylesheet" href="ui-motion.css">
+  <link rel="stylesheet" href="subject-cards.css">
 </head>
 <body>
   <div class="header">
     <div class="header-title-group">
       <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.10.1</div>
+      <div class="author">BetterSMS_1.16.0</div>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -793,11 +909,11 @@
   </details>
 
   <details class="profile-box" id="profile-accordion">
-    <summary class="profile-summary" aria-label="選科設定" title="選科設定">
+    <summary class="profile-summary" aria-label="選科設定" aria-controls="profile-menu" aria-expanded="false" title="選科設定">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.75h12a1.5 1.5 0 0 1 1.5 1.5v11.5A1.5 1.5 0 0 1 19 19.25H7a3 3 0 0 1-3-3v-8.5a3 3 0 0 1 3-3Z"/><path d="M7 4.75v14.5M10 9h7M10 12.5h5M10 16h4"/></svg>
       <span id="profile-summary-tag" class="profile-tag visually-hidden">全部組別（未設定）</span>
     </summary>
-    <div class="profile-content">
+    <div class="profile-content" id="profile-menu">
       <h3 class="profile-panel-title">選科設定</h3>
       <div class="profile-grid">
         <div class="profile-field">
@@ -842,11 +958,18 @@
   </details>
   </div>
 
+  <svg class="liquid-definitions" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <defs><filter id="better-sms-liquid-lens" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feImage id="liquid-glass-map" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="liquid-map"></feImage>
+      <feDisplacementMap in="SourceGraphic" in2="liquid-map" scale="8" xChannelSelector="R" yChannelSelector="G"></feDisplacementMap>
+    </filter></defs>
+  </svg>
   <div id="list-tabs" class="list-tabs" role="tablist" aria-label="功課、提醒、時間分析及月曆">
+    <span id="liquid-glass-indicator" class="liquid-glass-indicator" aria-hidden="true"></span>
     <button type="button" id="tab-homework" class="list-tab" role="tab" aria-controls="homework-section" aria-selected="true"><span id="homework-tab-label">功課</span> <span id="tab-homework-count" class="tab-count">0</span></button>
     <button type="button" id="tab-reminders" class="list-tab" role="tab" aria-controls="reminders-section" aria-selected="false" tabindex="-1">提醒 <span id="tab-reminders-count" class="tab-count">0</span></button>
     <button type="button" id="tab-analysis" class="list-tab" role="tab" aria-controls="analysis-section" aria-selected="false" tabindex="-1">時間分析</button>
-    <button type="button" id="tab-calendar" class="list-tab" role="tab" aria-controls="calendar-section" aria-selected="false" tabindex="-1">月曆 <span class="calendar-tab-beta">Beta</span></button>
+    <button type="button" id="tab-calendar" class="list-tab" role="tab" aria-controls="calendar-section" aria-selected="false" tabindex="-1">月曆</button>
   </div>
   <div id="lists-panel" role="presentation">
     <section id="homework-section" class="list-section" role="tabpanel" aria-labelledby="tab-homework">
@@ -860,7 +983,7 @@
   </div>
   <section id="analysis-section" role="tabpanel" aria-labelledby="tab-analysis" hidden>
     <div class="analysis-toolbar">
-      <div class="analysis-title">◉ 功課時間分析</div>
+      <div class="analysis-title"><span class="analysis-title-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7.3"></circle><path d="M10.5 6.5v4.4l2.8 1.7"></path><path d="M17 19.6v-2.8M19.6 19.6v-4.6M22.2 19.6v-6.4"></path></svg></span><span>功課時間分析</span></div>
       <details class="date-box analysis-date-box" id="analysis-date-accordion">
         <summary class="date-summary">
           <span>日期篩選 <span id="analysis-date-summary" class="date-current">全部已載入</span></span>
@@ -894,7 +1017,6 @@
           <button id="calendar-detention" type="button" aria-pressed="true">留堂月曆</button>
           <button id="calendar-quiz" type="button" aria-pressed="false">小測月曆</button>
         </div>
-        <div class="calendar-beta-note"><span>Beta</span><span>正在適配</span></div>
       </div>
       <div class="calendar-month-controls">
         <button id="calendar-previous" class="small-button" type="button" aria-label="上個月">‹</button>
@@ -903,7 +1025,6 @@
         <button id="calendar-next" class="small-button" type="button" aria-label="下個月">›</button>
         <button id="calendar-refresh" class="small-button" type="button">重新載入</button>
       </div>
-      <p class="calendar-help">以所選月份顯示；小測跟選科設定，不受功課日期篩選影響。資料由 SMS 唯讀取得。</p>
     </div>
     <p id="calendar-status" class="calendar-status" role="status" aria-live="polite"></p>
     <div id="calendar-content" class="calendar-content"></div>
@@ -916,6 +1037,35 @@
   <button id="settings-button" class="settings-button" type="button" aria-label="Better.SMS 設定" aria-controls="settings-panel" aria-haspopup="dialog" aria-expanded="false" title="Better.SMS 設定"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10m4 0h2M4 12h3m4 0h9M4 17h9m4 0h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
   <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Better.SMS 設定" hidden>
     <div class="settings-header"><h3>Better.SMS 設定</h3><button id="settings-close" class="settings-close" type="button" aria-label="關閉設定">×</button></div>
+    <div class="tutorial-replay-row">
+      <div class="tutorial-replay-copy"><strong>新手教程</strong><small>認識介面，隨時可以重看。</small></div>
+      <button id="tutorial-replay" class="small-button" type="button">重看新手教程</button>
+    </div>
+    <hr class="settings-divider">
+    <fieldset class="motion-settings">
+      <legend>動態效果</legend>
+      <div class="motion-settings-grid">
+        <label for="motion-style">分頁效果
+          <select id="motion-style">
+            <option value="glass">Liquid Glass</option>
+            <option value="slide">左右滑動</option>
+            <option value="fade">柔和淡入</option>
+            <option value="off">關閉</option>
+          </select>
+        </label>
+        <div class="motion-speed-control" id="motion-speed-control">
+          <label for="motion-speed">速度 <span id="motion-speed-value">中</span></label>
+          <input type="range" id="motion-speed" min="0" max="2" step="1" value="1" aria-valuetext="中">
+          <div class="motion-speed-marks" aria-hidden="true"><span>慢</span><span>中</span><span>快</span></div>
+        </div>
+      </div>
+      <div class="motion-preview-row">
+        <div id="motion-preview-frame" class="motion-preview-frame" aria-hidden="true"><div id="motion-preview-card" class="motion-preview-card"><span class="motion-preview-dot"></span><span>頁面預覽</span></div></div>
+        <button id="motion-preview-button" class="small-button" type="button">預覽</button>
+      </div>
+      <p id="motion-status" class="motion-status" aria-live="polite">分頁及介面動態共用速度，並跟隨系統的減少動態設定。</p>
+    </fieldset>
+    <hr class="settings-divider">
     <fieldset>
       <legend>外觀模式</legend>
       <div class="theme-options">
@@ -932,8 +1082,7 @@
     <hr class="settings-divider">
     <div class="settings-label"><label for="fetch-from-date">SMS 載入起始日期</label></div>
     <div class="settings-date"><input id="fetch-from-date" type="date"><button id="apply-from-date" class="small-button" type="button">載入</button></div>
-    <p class="settings-help">SMS 只返回這天及之後的資料。若篩選更早日期，會自動往前載入。下個上學天只跳過週末，未計算假期。</p>
-    <p class="settings-help">資料及設定儲存在此瀏覽器；請勿與他人共用已登入的帳戶。</p>
+    <p class="settings-help">從此日期起載入；選較早日期時會自動更新。</p>
     <hr class="settings-divider">
     <details class="dev-tools" id="developer-tools">
       <summary class="dev-summary">
@@ -955,6 +1104,35 @@
     </details>
   </div>
 
+  <div id="tutorial-notice" class="tutorial-notice" role="status" hidden></div>
+  <div id="tutorial-layer" class="tutorial-layer no-spotlight" hidden>
+    <div id="tutorial-spotlight" class="tutorial-spotlight" aria-hidden="true" hidden></div>
+    <section id="tutorial-card" class="tutorial-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" aria-describedby="tutorial-description" tabindex="-1">
+      <div class="tutorial-main">
+      <div class="tutorial-eyebrow">
+        <div class="tutorial-brand"><span class="tutorial-brand-mark" aria-hidden="true">B.</span> BETTER.SMS 新手教程</div>
+        <span id="tutorial-progress" class="tutorial-progress"></span>
+      </div>
+      <div aria-live="polite" aria-atomic="true">
+        <h3 id="tutorial-title"></h3>
+        <p id="tutorial-description" class="tutorial-description"></p>
+        <p id="tutorial-hint" class="tutorial-hint"></p>
+      </div>
+      <div id="tutorial-example" class="tutorial-example" hidden>
+        <div class="tutorial-example-tag">虛構示例 · 只在這裏練習</div>
+        <label><input id="tutorial-demo-check" type="checkbox"> <span>示例功課：閱讀練習</span></label>
+        <p>這個勾選只存在於教程內，不會更改真實紀錄。</p>
+      </div>
+      </div>
+      <div class="tutorial-footer">
+        <button id="tutorial-skip" class="tutorial-skip" type="button">跳過教程</button>
+        <span class="tutorial-footer-spacer"></span>
+        <button id="tutorial-previous" type="button">上一步</button>
+        <button id="tutorial-next" class="tutorial-next" type="button">下一步</button>
+      </div>
+    </section>
+  </div>
+
   <script src="date-utils.js"></script>
   <script src="homework-parser.js"></script>
   <script src="sms-document.js"></script>
@@ -965,6 +1143,13 @@
   <script src="calendar-parser.js"></script>
   <script src="calendar-client.js"></script>
   <script src="calendar-ui.js"></script>
+  <script src="motion.js"></script>
+  <script src="glass-nav.js"></script>
+  <script src="date-picker.js"></script>
+  <script src="subject-picker.js"></script>
+  <script src="global-motion.js"></script>
   <script src="popup.js"></script>
+  <script src="tutorial.js"></script>
+  <script src="ui-feedback.js"></script>
 </body>
 </html>

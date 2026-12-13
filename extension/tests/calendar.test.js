@@ -200,10 +200,15 @@ test('subject menu shows Group labels and all complete names with the correct te
     assert.doesNotMatch(d.querySelector('#profile-accordion').textContent,/自動包含|不修讀 M1|一律顯示|無法辨識/);
 });
 
-test('only the calendar is labelled Beta and the panel says it is being adapted', () => {
+test('calendar has no obsolete status labels and its controls remain present', () => {
     const d = doc(fs.readFileSync(path.join(root,'popup.html'),'utf8'));
-    assert.match(d.querySelector('#tab-calendar').textContent,/月曆\s*Beta/);
-    assert.match(d.querySelector('.calendar-beta-note').textContent,/Beta\s*正在適配/);
-    assert.doesNotMatch(d.querySelector('#tab-analysis').textContent,/Beta|β|測試版/i);
-    assert.doesNotMatch(d.querySelector('#analysis-section .analysis-title').textContent,/Beta|β|測試版/i);
+    assert.match(d.querySelector('#tab-calendar').textContent,/月曆/);
+    assert.equal(d.querySelector('.calendar-beta-note'), null);
+    for (const section of ['#tab-calendar','#calendar-section','#tab-analysis','#analysis-section .analysis-title']) {
+        assert.doesNotMatch(d.querySelector(section).textContent,/Beta|β|測試版|正在適配/i);
+    }
+    for (const id of ['calendar-detention','calendar-quiz','calendar-month','calendar-previous','calendar-next','calendar-refresh']) {
+        assert.ok(d.getElementById(id), `missing ${id}`);
+    }
+    assert.doesNotMatch(fs.readFileSync(path.join(root,'tutorial.js'),'utf8'),/月曆\s*Beta|正在適配/i);
 });

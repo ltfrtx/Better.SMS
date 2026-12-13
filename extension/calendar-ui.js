@@ -71,6 +71,8 @@
         let loading = false;
         let request = 0;
         let controller = null;
+        let pendingMotion = null;
+        let dialogSequence = 0;
         const cache = new Map();
         const profile = () => options.getProfile ? options.getProfile() : {};
         const cacheKey = () => `${kind}:${month}`;
@@ -83,14 +85,37 @@
                 const b = $(`calendar-${name}`); b.setAttribute('aria-pressed', String(name === kind));
             }
             $('calendar-month').value = month;
+            const choices = $('calendar-detention').parentElement;
+            choices.dataset.mode = kind; choices.dataset.motionReady = 'true';
             $('calendar-refresh').disabled = loading;
+            if (typeof options.onControlsChanged === 'function') options.onControlsChanged();
         }
         function openDetails(title, lines) {
             const dialog = $('calendar-dialog');
             $('calendar-dialog-title').textContent = title;
             const body = $('calendar-dialog-body'); body.replaceChildren();
             for (const line of lines.filter(Boolean)) body.append(element('p', '', line));
+            dialogSequence += 1;
+            delete dialog.dataset.closing;
             if (!dialog.open) dialog.showModal();
+            const motion = root.BetterSMSMotion;
+            if (motion) motion.playUI(dialog, { id:'calendar-dialog', factor:.8, frames:[
+                { opacity:0, transform:'translateY(6px) scale(.985)' }, { opacity:1, transform:'translateY(0) scale(1)' }
+            ] });
+        }
+        function closeDetails() {
+            const dialog = $('calendar-dialog'); if (!dialog.open) return;
+            const sequence = ++dialogSequence; dialog.dataset.closing = 'true';
+            const finish = () => { if (sequence !== dialogSequence) return; delete dialog.dataset.closing; if (dialog.open) dialog.close(); };
+            const motion = root.BetterSMSMotion;
+            const result = motion && motion.playUI(dialog, { id:'calendar-dialog', factor:.8, fill:'both', frames:[
+                { opacity:1, transform:'translateY(0) scale(1)' }, { opacity:0, transform:'translateY(5px) scale(.99)' }
+            ] });
+            if (result && result.played && result.animation && typeof result.animation.addEventListener === 'function') {
+                let done = false; const complete = () => { if (!done) { done = true; finish(); } };
+                result.animation.addEventListener('finish', complete, { once:true });
+                result.animation.addEventListener('cancel', complete, { once:true });
+            } else finish();
         }
         function eventButton(event, warning, isDetailLink = false) {
             const button = element('button', isDetailLink ? 'calendar-detail-link' : 'calendar-event-button',
@@ -172,6 +197,11 @@
                 }
                 body.append(list);
             }
+            if (pendingMotion !== null) {
+                const direction = pendingMotion; pendingMotion = null;
+                const motion = root.BetterSMSMotion;
+                if (motion) motion.playUI(body, { id:'calendar-content', direction });
+            }
         }
         async function load(force = false) {
             if (!active) return;
@@ -209,20 +239,23 @@
         function bind() {
             for (const name of ['detention', 'quiz']) $(`calendar-${name}`).addEventListener('click', () => {
                 if (kind === name) return;
+                pendingMotion = name === 'quiz' ? 1 : -1;
                 kind = name; setControls(); void load();
             });
-            $('calendar-previous').addEventListener('click', () => { month = moveMonth(month, -1); setControls(); void load(); });
-            $('calendar-next').addEventListener('click', () => { month = moveMonth(month, 1); setControls(); void load(); });
+            $('calendar-previous').addEventListener('click', () => { pendingMotion = -1; month = moveMonth(month, -1); setControls(); void load(); });
+            $('calendar-next').addEventListener('click', () => { pendingMotion = 1; month = moveMonth(month, 1); setControls(); void load(); });
             $('calendar-month').addEventListener('change', event => {
-                if (!Parser.validMonth(event.target.value)) { event.target.value = month; status('請選擇有效月份。', true); return; }
+                if (!Parser.validMonth(event.target.value)) { event.target.value = month; setControls(); status('請選擇有效月份。', true); return; }
+                pendingMotion = event.target.value < month ? -1 : 1;
                 month = event.target.value; setControls(); void load();
             });
-            $('calendar-refresh').addEventListener('click', () => { void load(true); });
-            $('calendar-dialog-close').addEventListener('click', () => $('calendar-dialog').close());
+            $('calendar-refresh').addEventListener('click', () => { pendingMotion = 1; void load(true); });
+            $('calendar-dialog-close').addEventListener('click', closeDetails);
+            $('calendar-dialog').addEventListener('cancel', event => { event.preventDefault(); closeDetails(); });
             setControls();
         }
         function open() { active = true; void load(); }
-        function close() { active = false; ++request; if (controller) controller.abort(); loading = false; setControls(); }
+        function close() { active = false; ++request; if (controller) controller.abort(); loading = false; pendingMotion = null; setControls(); }
         function profileChanged() { if (active && kind === 'quiz' && resultForCurrent()) render(resultForCurrent()); }
         return { bind, open, close, profileChanged };
     }

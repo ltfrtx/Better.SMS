@@ -10,7 +10,7 @@ const calendarFixtures = require('./fixtures/calendar-synthetic.js');
 const root = path.join(__dirname, '..');
 const popupHTML = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const fixture = fs.readFileSync(path.join(__dirname, 'fixtures/sms-synthetic.html'), 'utf8');
-const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'popup.js'];
+const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'motion.js', 'glass-nav.js', 'date-picker.js', 'subject-picker.js', 'global-motion.js', 'popup.js'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const sampleProfile = { x1: 'PHY', x2: 'CHEM', x3: 'ICT', mathGroup: 'Gp6', modules: 'NONE', dateFilter: 'ALL' };
 
@@ -27,6 +27,13 @@ function makePopup(options = {}) {
     virtualConsole.on('jsdomError', e => errors.push(e));
     const dom = new JSDOM(popupHTML, { url: 'https://extension.test/popup.html', runScripts: 'outside-only', virtualConsole });
     const { window } = dom;
+    if (options.pickerLayout) {
+        window.HTMLElement.prototype.getClientRects = function() { return this.hidden ? [] : [{left:10,top:10,width:200,height:30}]; };
+        window.HTMLElement.prototype.getBoundingClientRect = function() {
+            const popup = this.id === 'better-sms-date-picker';
+            return {left:10,top:10,right:popup ? 310 : 210,bottom:popup ? 330 : 40,width:popup ? 300 : 200,height:popup ? 320 : 30};
+        };
+    }
     if (options.now) {
         const OriginalDate = window.Date;
         window.__fakeNow = new OriginalDate(options.now).getTime();
@@ -113,7 +120,11 @@ function makePopup(options = {}) {
             text: async () => body
         };
     };
-    for (const script of scripts) window.eval(fs.readFileSync(path.join(root, script), 'utf8'));
+    for (const script of scripts) {
+        if (script === 'popup.js' && options.failDatePicker) window.BetterSMSDatePicker.create = () => { throw new Error('simulated enhancement failure'); };
+        if (script === 'popup.js' && options.failSubjectPicker) window.BetterSMSSubjectPicker.create = () => { throw new Error('simulated enhancement failure'); };
+        window.eval(fs.readFileSync(path.join(root, script), 'utf8'));
+    }
     return { dom, window, doc: window.document, store, requests, tabMessages, errors, intervals };
 }
 async function waitFor(condition, timeout = 3000) {
@@ -762,4 +773,336 @@ test('existing Group and X storage values survive the long-name display update',
     assert.equal(doc.querySelector('#profile-math').value,'Gp5');
     assert.equal(doc.querySelector('#profile-x2').value,'TH');
     assert.match(doc.querySelector('#profile-summary-tag').textContent,/Group 5.*Physics \(LWY\).*THS \(CLY\).*ICT \(YMT\)/);
+});
+
+test('motion settings preview and save without altering profile, date or completion state', async t => {
+    const oldState = { dateFilter:'ALL', mathGroup:'Gp6', x1:'PHY', x2:'CHEM', x3:'ICT',
+        viewMode:'tabs', activeTab:'homework', theme:'dark', futureFlag:'retained' };
+    const completion = { 'fictional-completion-id':true };
+    const app = makePopup({ store: { savedState:oldState, completedHomeworkMap:completion } });
+    t.after(() => app.dom.window.close());
+    const { window:w, doc:d, store } = app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(d.querySelector('#motion-style').value, 'slide');
+    assert.equal(d.querySelector('#motion-speed').value, '1');
+    assert.equal(d.documentElement.dataset.theme, 'dark');
+    const animations = [], byElement = new WeakMap();
+    w.Element.prototype.getAnimations = function() { return (byElement.get(this) || []).filter(a => !a.canceled); };
+    w.Element.prototype.animate = function(frames, timing) {
+        const animation = { id:'', canceled:false, cancel() { this.canceled = true; } };
+        const list = byElement.get(this) || []; list.push(animation); byElement.set(this, list);
+        animations.push({ element:this, frames, timing, animation });
+        return animation;
+    };
+    change(w, d.querySelector('#motion-style'), 'slide');
+    change(w, d.querySelector('#motion-speed'), '0');
+    assert.equal(animations.at(-1).element.id, 'motion-preview-card');
+    assert.equal(animations.at(-1).timing.duration, 520);
+    assert.match(animations.at(-1).frames[0].transform, /translateX/);
+    assert.equal(d.querySelector('#tab-homework').getAttribute('aria-selected'), 'true');
+    change(w, d.querySelector('#motion-style'), 'off');
+    assert.equal(d.querySelector('#motion-speed').disabled, true);
+    assert.match(d.querySelector('#motion-status').textContent, /已關閉/);
+    const count = animations.length;
+    d.querySelector('#motion-preview-button').click();
+    assert.equal(animations.length, count);
+    await waitFor(() => store.savedState.motionStyle === 'off' && store.savedState.motionSpeed === 'slow');
+    for (const key of ['dateFilter','mathGroup','x1','x2','x3','viewMode','activeTab','theme','futureFlag']) {
+        assert.equal(store.savedState[key], oldState[key], `changed ${key}`);
+    }
+    assert.deepEqual(store.completedHomeworkMap, completion);
+    change(w, d.querySelector('#motion-style'), 'fade');
+    change(w, d.querySelector('#motion-speed'), '2');
+    await waitFor(() => store.savedState.motionStyle === 'fade' && store.savedState.motionSpeed === 'fast');
+    assert.equal(d.querySelector('#motion-speed').disabled, false);
+    d.querySelector('#tab-reminders').click();
+    assert.equal(animations.at(-1).element.id, 'reminders-section');
+    assert.equal(animations.at(-1).timing.duration, 180);
+    const previous = animations.at(-1).animation;
+    d.querySelector('#tab-analysis').click();
+    assert.equal(previous.canceled, true);
+    assert.equal(animations.at(-1).element.id, 'analysis-section');
+    assert.equal(d.querySelector('#analysis-section').hidden, false);
+    assert.deepEqual(store.completedHomeworkMap, completion);
+    assert.deepEqual(app.errors, []);
+});
+
+test('invalid stored motion values fall back without clearing other preferences', async t => {
+    const app = makePopup({ store:{ savedState:{ motionStyle:'bogus', motionSpeed:'bad', theme:'dark', viewMode:'stacked' } } });
+    t.after(() => app.dom.window.close());
+    await waitFor(() => app.doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(app.doc.querySelector('#motion-style').value, 'slide');
+    assert.equal(app.doc.querySelector('#motion-speed').value, '1');
+    assert.equal(app.doc.documentElement.dataset.theme, 'dark');
+    assert.equal(app.doc.querySelector('input[name="view-mode"][value="stacked"]').checked, true);
+});
+
+
+test('three-stop speed slider is accessible, saves string values on input, and preserves unrelated data', async t => {
+    const saved = { motionStyle:'fade', motionSpeed:'slow', mathGroup:'ALL', x1:'ALL', x2:'ALL', x3:'ALL', futureFlag:'unchanged' };
+    const completion = { 'fictional-completion-id':true };
+    const app = makePopup({ store:{savedState:saved, completedHomeworkMap:completion} });
+    t.after(() => app.dom.window.close());
+    const { window:w, doc:d, store } = app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    const slider = d.querySelector('#motion-speed');
+    assert.equal(slider.type, 'range');
+    assert.equal(slider.min, '0'); assert.equal(slider.max, '2'); assert.equal(slider.step, '1');
+    assert.equal(d.querySelector('label[for="motion-speed"]').textContent.includes('速度'), true);
+    assert.equal(d.querySelector('.motion-speed-marks').textContent, '慢中快');
+    for (const [position, speed, label, progress] of [['0','slow','慢','0%'], ['1','normal','中','50%'], ['2','fast','快','100%']]) {
+        slider.value = position;
+        slider.dispatchEvent(new w.Event('input', {bubbles:true}));
+        slider.dispatchEvent(new w.Event('change', {bubbles:true}));
+        await waitFor(() => store.savedState.motionSpeed === speed);
+        assert.equal(slider.value, position);
+        assert.equal(slider.getAttribute('aria-valuetext'), label);
+        assert.equal(d.querySelector('#motion-speed-value').textContent, label);
+        assert.equal(slider.style.getPropertyValue('--motion-progress'), progress);
+    }
+    assert.equal(store.savedState.motionStyle, 'fade');
+    assert.equal(store.savedState.futureFlag, 'unchanged');
+    assert.deepEqual(store.completedHomeworkMap, completion);
+    assert.deepEqual(app.errors, []);
+});
+
+test('new default is slide and medium without overwriting any existing animation preference', async t => {
+    const fresh = makePopup({ store:{savedState:{futureFlag:'fictional'}} });
+    t.after(() => fresh.dom.window.close());
+    await waitFor(() => fresh.doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(fresh.doc.querySelector('#motion-style').value, 'slide');
+    assert.equal(fresh.doc.querySelector('#motion-speed').value, '1');
+    assert.equal(fresh.store.savedState.futureFlag, 'fictional');
+    for (const style of ['glass','slide','fade','off']) {
+        for (const [speed, position] of [['slow','0'],['normal','1'],['fast','2']]) {
+            const prior = {motionStyle:style, motionSpeed:speed, futureFlag:'fictional'};
+            const app = makePopup({store:{savedState:prior}});
+            t.after(() => app.dom.window.close());
+            await waitFor(() => app.doc.querySelector('#sync-status').classList.contains('synced'));
+            assert.equal(app.doc.querySelector('#motion-style').value, style);
+            assert.equal(app.doc.querySelector('#motion-speed').value, position);
+            assert.equal(app.doc.querySelector('#motion-speed').disabled, style === 'off');
+            assert.equal(app.store.savedState.motionStyle, style);
+            assert.equal(app.store.savedState.motionSpeed, speed);
+            assert.equal(app.store.savedState.futureFlag, 'fictional');
+        }
+    }
+});
+
+test('the real profile menu opens and closes gently, reverses quickly, and keeps its controls live', async t => {
+    const completion = {'fictional-completion-id':true};
+    const app = makePopup({store:{savedState:{motionStyle:'slide', motionSpeed:'slow'}, completedHomeworkMap:completion}});
+    t.after(() => app.dom.window.close());
+    const {window:w, doc:d, store} = app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    const calls = [];
+    w.Element.prototype.animate = function(frames, timing) {
+        const listeners = {};
+        const animation = {id:'', canceled:false, playState:'running',
+            addEventListener(type, cb) { (listeners[type] ||= []).push(cb); },
+            cancel() { this.canceled=true; this.playState='idle'; (listeners.cancel || []).forEach(cb => cb()); },
+            finish() { this.playState='finished'; (listeners.finish || []).forEach(cb => cb()); }};
+        calls.push({element:this, frames, timing, animation});
+        return animation;
+    };
+    const details = d.querySelector('#profile-accordion');
+    const summary = details.querySelector('summary');
+    const panel = d.querySelector('#profile-menu');
+    assert.equal(summary.getAttribute('aria-controls'), 'profile-menu');
+    assert.equal(summary.getAttribute('aria-expanded'), 'false');
+    summary.click();
+    assert.equal(details.open,true); assert.equal(summary.getAttribute('aria-expanded'),'true');
+    assert.equal(panel.hasAttribute('inert'),false);
+    assert.equal(calls.at(-1).element,panel); assert.equal(calls.at(-1).animation.id,'better-sms-profile-menu');
+    assert.equal(calls.at(-1).timing.duration,520);
+    assert.equal(calls.at(-1).frames[0].opacity,0); assert.equal(calls.at(-1).frames[1].opacity,1);
+    const first = calls.at(-1).animation;
+    const select = d.querySelector('#profile-math');
+    change(w, select, 'Gp2');
+    await waitFor(() => store.savedState.mathGroup === 'Gp2');
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    select.focus(); summary.click();
+    assert.equal(first.canceled,true); assert.equal(summary.getAttribute('aria-expanded'),'false');
+    assert.equal(details.open,true); assert.equal(panel.hasAttribute('inert'),true);
+    assert.equal(panel.getAttribute('aria-hidden'),'true'); assert.equal(d.activeElement,summary);
+    const closing = calls.at(-1).animation;
+    summary.click();
+    assert.equal(closing.canceled,true); assert.equal(details.open,true);
+    assert.equal(panel.hasAttribute('inert'),false); assert.equal(summary.getAttribute('aria-expanded'),'true');
+    const reopening = calls.at(-1).animation;
+    closing.finish(); assert.equal(details.open,true, 'stale completion must not close a reopened menu');
+    reopening.finish(); assert.equal(details.open,true); assert.equal(panel.hasAttribute('aria-hidden'),false);
+    summary.click();
+    const finalClose = calls.at(-1); assert.equal(finalClose.timing.duration,520);
+    assert.equal(finalClose.frames[1].opacity,0);
+    finalClose.animation.finish();
+    assert.equal(details.open,false); assert.equal(summary.getAttribute('aria-expanded'),'false');
+    assert.equal(panel.hasAttribute('inert'),false); assert.equal(panel.hasAttribute('aria-hidden'),false);
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    assert.deepEqual(app.errors, []);
+});
+
+test('profile menu remains usable when animations are off, reduced, or unsupported', async t => {
+    const app = makePopup({store:{savedState:{motionStyle:'off', motionSpeed:'fast'}}});
+    t.after(() => app.dom.window.close());
+    const {window:w, doc:d} = app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    const details = d.querySelector('#profile-accordion'), summary=details.querySelector('summary');
+    let calls = 0;
+    w.Element.prototype.animate = function() { calls++; throw new Error('simulated unsupported animation'); };
+    summary.click(); assert.equal(details.open,true); summary.click(); assert.equal(details.open,false);
+    assert.equal(calls,0);
+    change(w,d.querySelector('#motion-style'),'slide');
+    calls=0; w.matchMedia = () => ({matches:true});
+    summary.click(); assert.equal(details.open,true); summary.click(); assert.equal(details.open,false);
+    assert.equal(calls,0);
+    w.matchMedia = () => ({matches:false});
+    summary.click(); assert.equal(details.open,true); summary.click(); assert.equal(details.open,false);
+    assert.equal(calls,2);
+    assert.equal(d.querySelector('#profile-menu').hasAttribute('inert'),false);
+    assert.deepEqual(app.errors, []);
+});
+
+
+test('retired book setting maps to Liquid Glass while preserving speed, profile, future fields and completion records', async t => {
+    const prior = {motionStyle:'book', motionSpeed:'slow', mathGroup:'ALL', x1:'ALL', x2:'ALL', x3:'ALL',
+        theme:'dark', viewMode:'tabs', activeTab:'homework', futureFlag:'fictional-preserved'};
+    const completion = {'fictional-completion-id':true};
+    const app = makePopup({store:{savedState:prior, completedHomeworkMap:completion}});
+    t.after(() => app.dom.window.close());
+    const {window:w,doc:d,store}=app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(d.querySelector('#motion-style').value,'glass');
+    assert.equal(d.querySelector('#motion-speed').value,'0');
+    assert.equal(d.documentElement.dataset.motionStyle,'glass');
+    assert.equal(store.savedState.motionStyle,'book'); // Read-time mapping does not write merely on load.
+    assert.deepEqual([...d.querySelector('#motion-style').options].map(option=>option.value),['glass','slide','fade','off']);
+    assert.equal(d.querySelector('#motion-style option[value="book"]'),null);
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    d.querySelector('#tab-reminders').click();
+    await waitFor(() => store.savedState.activeTab==='reminders');
+    assert.equal(store.savedState.motionStyle,'glass');
+    assert.equal(store.savedState.motionSpeed,'slow');
+    assert.equal(store.savedState.theme,'dark');
+    assert.equal(store.savedState.futureFlag,'fictional-preserved');
+    assert.deepEqual(store.completedHomeworkMap,completion);
+    assert.deepEqual(app.errors,[]);
+});
+
+test('Liquid Glass setting produces its own preview and leaves menu and speed controls intact', async t => {
+    const app=makePopup({store:{savedState:{motionStyle:'slide',motionSpeed:'normal'}}});
+    t.after(() => app.dom.window.close());
+    const {window:w,doc:d,store}=app;
+    await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
+    let preview;
+    w.Element.prototype.getAnimations=function(){return [];};
+    w.Element.prototype.animate=function(frames,timing){preview={element:this,frames,timing};return {id:'',cancel(){}};};
+    change(w,d.querySelector('#motion-style'),'glass');
+    await waitFor(()=>store.savedState.motionStyle==='glass');
+    assert.equal(d.documentElement.dataset.motionStyle,'glass');
+    assert.equal(d.querySelector('#motion-preview-frame').dataset.motionStyle,'glass');
+    assert.equal(preview.element.id,'motion-preview-card');
+    assert.equal(preview.frames.length,3);
+    assert.equal(preview.timing.duration,320);
+    assert.match(d.querySelector('#motion-status').textContent,/Liquid Glass/);
+    assert.equal(d.querySelector('#motion-speed').disabled,false);
+    assert.ok(d.querySelector('#profile-accordion'));
+    assert.deepEqual(app.errors,[]);
+});
+
+
+test('glass date controls preserve date filtering, settings focus, and calendar month behavior', async t => {
+    const app=makePopup({now:'2026-10-29T12:00:00',pickerLayout:true,store:{savedState:{dateFilter:'ALL',motionStyle:'slide',motionSpeed:'normal',futureFlag:'fictional-kept'}}});
+    t.after(()=>app.dom.window.close());
+    const {window:w,doc:d,store}=app;
+    await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
+    const panel=d.querySelector('#better-sms-date-picker');
+    assert.equal(d.querySelector('#custom-date').hidden,true);
+    d.querySelector('#date-accordion summary').click();
+    d.querySelector('#custom-date-picker-trigger').click();
+    assert.equal(panel.hidden,false);assert.equal(panel.getAttribute('aria-label'),'選擇日期');
+    panel.querySelector('[data-date="2026-10-29"]').click();
+    assert.equal(d.querySelector('#custom-date').value,'2026-10-29');
+    assert.equal(store.savedState.dateFilter,'ALL','choosing a date must not apply the filter early');
+    d.querySelector('#apply-custom-date').click();
+    await waitFor(()=>store.savedState.dateFilter==='CUSTOM' && store.savedState.customDate==='2026-10-29');
+    assert.equal(d.querySelector('#analysis-custom-date').value,'2026-10-29');
+    assert.match(d.querySelector('#analysis-custom-date-picker-trigger').textContent,/2026年10月29日/);
+    d.querySelector('#settings-button').click();assert.equal(d.querySelector('#settings-panel').hidden,false);
+    d.querySelector('#fetch-from-date-picker-trigger').click();
+    assert.equal(panel.hidden,false);assert.equal(d.querySelector('#settings-panel').hidden,false);
+    panel.querySelector('[data-action="choose-month"]').click();
+    assert.equal(d.querySelector('#settings-panel').hidden,false,'picker portal clicks must not dismiss settings');
+    const focus=d.activeElement;focus.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    assert.equal(panel.hidden,true);assert.equal(d.querySelector('#settings-panel').hidden,false);
+    assert.equal(d.activeElement.id,'fetch-from-date-picker-trigger');
+    d.querySelector('#settings-close').click();
+    d.querySelector('#tab-calendar').click();
+    await waitFor(()=>d.querySelector('#calendar-content .calendar-grid'));
+    const original=d.querySelector('#calendar-month').value;
+    d.querySelector('#calendar-month-picker-trigger').click();
+    const pick=original.endsWith('-11') ? '10' : '11';
+    panel.querySelector(`[data-month="${Number(pick)}"]`).click();
+    await waitFor(()=>d.querySelector('#calendar-month').value.endsWith(`-${pick}`) &&
+        d.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    await waitFor(()=>!d.querySelector('#sync-status').classList.contains('syncing'));
+    assert.match(d.querySelector('#calendar-month-picker-trigger').textContent,new RegExp(`${Number(pick)}月`));
+    assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(app.errors,[]);
+});
+
+
+test('native date controls and saved data still load if picker enhancement is unsupported', async t => {
+    const completion={'fictional-record':true};
+    const app=makePopup({failDatePicker:true,store:{savedState:{dateFilter:'CUSTOM',customDate:'2026-10-29',fromDate:'2026-10-29',futureFlag:'fictional-kept'},completedHomeworkMap:completion}});
+    t.after(()=>app.dom.window.close());
+    await waitFor(()=>app.doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(app.doc.querySelector('#custom-date').hidden,false);
+    assert.equal(app.doc.querySelector('#custom-date').value,'2026-10-29');
+    assert.equal(app.doc.querySelector('#calendar-month').hidden,false);
+    assert.equal(app.store.savedState.futureFlag,'fictional-kept');assert.deepEqual(app.store.completedHomeworkMap,completion);
+    assert.deepEqual(app.errors,[]);
+});
+
+
+test('glass subject controls retain native selection, save a user choice and preserve other state', async t => {
+    const completion={'fictional-completion':true};
+    const app=makePopup({pickerLayout:true,store:{savedState:{mathGroup:'Gp1',x1:'ALL',x2:'ALL',x3:'ALL',futureFlag:'fictional-kept'},completedHomeworkMap:completion}});
+    t.after(()=>app.dom.window.close());const {doc,store}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const select=doc.querySelector('#profile-math'),trigger=doc.querySelector('#profile-math-glass-trigger');
+    assert.equal(select.hidden,true);assert.equal(select.value,'Gp1');assert.match(trigger.textContent,/Group 1/);
+    doc.querySelector('#profile-accordion > summary').click();trigger.click();
+    assert.equal(trigger.getAttribute('aria-expanded'),'true');
+    doc.querySelector('#better-sms-subject-options [data-index="2"]').click();
+    await waitFor(()=>store.savedState.mathGroup==='Gp2');
+    assert.equal(select.value,'Gp2');assert.match(trigger.textContent,/Group 2/);
+    assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(store.completedHomeworkMap,completion);
+    trigger.click();doc.querySelector('#profile-accordion > summary').click();
+    assert.equal(trigger.getAttribute('aria-expanded'),'false');assert.equal(doc.querySelector('#better-sms-subject-picker').hidden,true);
+    assert.deepEqual(app.errors,[]);
+});
+
+test('native subject controls and saved state remain usable if glass enhancement fails', async t => {
+    const completion={'fictional-completion':true};
+    const app=makePopup({failSubjectPicker:true,store:{savedState:{mathGroup:'Gp1',futureFlag:'fictional-kept'},completedHomeworkMap:completion}});
+    t.after(()=>app.dom.window.close());const {window,doc,store}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const select=doc.querySelector('#profile-math');assert.equal(select.hidden,false);assert.equal(select.value,'Gp1');
+    change(window,select,'Gp2');await waitFor(()=>store.savedState.mathGroup==='Gp2');
+    assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(store.completedHomeworkMap,completion);assert.deepEqual(app.errors,[]);
+});
+
+test('homework and reminder cards retain content and completion behavior with line icons', async t => {
+    const app=makePopup();t.after(()=>app.dom.window.close());const {doc,store}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const homework=doc.querySelector('#hw-list .hw-card'),checkbox=homework.querySelector('.hw-checkbox');
+    assert.ok(homework.querySelector('.content'));assert.equal(homework.querySelectorAll('.card-line-icon').length,3);
+    checkbox.click();await waitFor(()=>Object.values(store.completedHomeworkMap||{}).includes(true));
+    assert.equal(homework.classList.contains('completed'),true);
+    doc.querySelector('#tab-reminders').click();
+    const reminder=doc.querySelector('#reminder-list .hw-card');
+    assert.ok(reminder.querySelector('.content'));assert.equal(reminder.querySelectorAll('.card-line-icon').length,3);
+    const before=Object.keys(store.completedHomeworkMap||{}).length;reminder.querySelector('.hw-checkbox').click();
+    await waitFor(()=>Object.keys(store.completedHomeworkMap||{}).length>before);
+    assert.equal(reminder.classList.contains('completed'),true);assert.deepEqual(app.errors,[]);
 });

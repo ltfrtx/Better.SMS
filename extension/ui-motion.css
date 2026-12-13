@@ -1,0 +1,145 @@
+/* Shared micro-interactions use the existing three-speed setting. */
+html { --ui-duration:320ms; --ui-short-duration:200ms; --ui-easing:cubic-bezier(.22,.61,.36,1); }
+html[data-motion-speed="slow"] { --ui-duration:520ms; --ui-short-duration:320ms; }
+html[data-motion-speed="fast"] { --ui-duration:180ms; --ui-short-duration:120ms; }
+html[data-motion-style="off"] { --ui-duration:0ms; --ui-short-duration:0ms; }
+html[data-motion-style] button:not(:disabled) {
+  transition:transform var(--ui-short-duration) var(--ui-easing),
+    background-color var(--ui-short-duration) ease, color var(--ui-short-duration) ease,
+    border-color var(--ui-short-duration) ease, box-shadow var(--ui-short-duration) ease;
+}
+.date-summary, .profile-summary, .calendar-cell, .sync-badge, .layout-choice {
+  transition:background-color var(--ui-short-duration) ease, color var(--ui-short-duration) ease,
+    border-color var(--ui-short-duration) ease, box-shadow var(--ui-short-duration) ease;
+}
+.hw-card {
+  transition:background-color var(--ui-duration) ease, border-color var(--ui-duration) ease,
+    opacity var(--ui-duration) ease, box-shadow var(--ui-duration) ease;
+}
+@media (hover:hover) {
+  .hw-card:hover { border-color:#bddded; box-shadow:0 4px 12px rgba(3,105,161,.08); }
+  html[data-theme="dark"] .hw-card:hover { border-color:#547c99; box-shadow:0 4px 12px rgba(0,0,0,.2); }
+}
+
+/* The two calendar choices have one live sliding indicator, not a cloned pane. */
+.calendar-mode[data-motion-ready="true"] { position:relative; isolation:isolate; }
+.calendar-mode[data-motion-ready="true"]::before {
+  content:""; position:absolute; z-index:0; left:3px; top:3px; bottom:3px;
+  width:calc((100% - 11px) / 2); border-radius:5px; background:#fff;
+  box-shadow:0 1px 3px rgba(15,23,42,.12), inset 0 1px rgba(255,255,255,.8);
+  transform:translateX(0); transition:transform var(--ui-duration) var(--ui-easing),
+    background-color var(--ui-duration) ease, box-shadow var(--ui-duration) ease;
+}
+.calendar-mode[data-motion-ready="true"][data-mode="quiz"]::before { transform:translateX(calc(100% + 5px)); }
+.calendar-mode[data-motion-ready="true"] button { position:relative; z-index:1; }
+.calendar-mode[data-motion-ready="true"] button[aria-pressed="true"] { background:transparent; box-shadow:none; }
+html[data-theme="dark"] .calendar-mode[data-motion-ready="true"]::before { background:#2a425d; box-shadow:0 1px 4px rgba(0,0,0,.22), inset 0 1px rgba(255,255,255,.08); }
+html[data-theme="dark"] .calendar-mode[data-motion-ready="true"] button[aria-pressed="true"] { background:transparent; }
+
+/* Replaces the native chooser only after JavaScript has successfully attached. */
+.glass-date-trigger {
+  display:inline-flex; align-items:center; justify-content:space-between; gap:9px;
+  min-width:0; min-height:32px; padding:5px 9px; border:1px solid #cbdce8; border-radius:8px;
+  color:#334e66; background:linear-gradient(145deg,#fff,#f3faff); font:inherit; font-size:12px;
+  text-align:left; cursor:pointer; box-shadow:0 1px 3px rgba(14,82,122,.04);
+}
+.custom-date-row .glass-date-trigger, .settings-date .glass-date-trigger { flex:1; }
+.calendar-month-controls .glass-date-trigger--month { min-width:126px; }
+.glass-date-trigger-value { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.glass-date-trigger-icon { display:grid; place-items:center; width:16px; height:16px; flex:none; color:#1784bb; }
+.glass-date-trigger-icon svg { width:16px; height:16px; display:block; }
+.glass-date-trigger:hover, .glass-date-trigger[aria-expanded="true"] { border-color:#82c7e9; background:#effaff; }
+.glass-date-trigger:focus-visible { outline:2px solid #0284c7; outline-offset:2px; }
+html[data-theme="dark"] .glass-date-trigger { color:#e2f4ff; border-color:#41617c; background:linear-gradient(145deg,#213c54,#1b3045); }
+html[data-theme="dark"] .glass-date-trigger:hover, html[data-theme="dark"] .glass-date-trigger[aria-expanded="true"] { border-color:#75b9dc; background:#294963; }
+html[data-theme="dark"] .glass-date-trigger-icon { color:#a2dfff; }
+
+/* The picker itself is a lightweight translucent glass card; no external assets. */
+.glass-date-picker {
+  position:fixed; z-index:100; left:8px; top:8px; width:min(306px,calc(100vw - 16px));
+  max-height:calc(100vh - 14px); overflow:auto; padding:12px; border:1px solid rgba(255,255,255,.85);
+  border-radius:18px; color:#173e58;
+  background:linear-gradient(145deg,rgba(252,255,255,.91),rgba(229,246,255,.83) 52%,rgba(243,251,255,.91));
+  box-shadow:0 16px 38px rgba(23,78,110,.23), 0 3px 10px rgba(30,96,131,.12),
+    inset 0 1px 1px rgba(255,255,255,.98), inset 0 -1px 1px rgba(93,166,204,.16);
+  -webkit-backdrop-filter:blur(18px) saturate(1.35); backdrop-filter:blur(18px) saturate(1.35);
+  font-size:12px; line-height:1.25; overscroll-behavior:contain;
+}
+.glass-date-picker[hidden] { display:none !important; }
+.glass-picker-header { display:grid; grid-template-columns:32px minmax(0,1fr) 32px; gap:7px; align-items:center; margin-bottom:8px; }
+.glass-picker-header button, .glass-picker-year { min-height:30px; border:0; border-radius:9px; color:inherit; font:inherit; }
+.glass-picker-nav { background:rgba(255,255,255,.56); cursor:pointer; font-size:21px !important; line-height:1; }
+.glass-picker-nav:disabled { opacity:.35; cursor:default; }
+.glass-picker-title { background:transparent; cursor:pointer; font-weight:700 !important; font-size:13px !important; }
+.glass-picker-title:hover, .glass-picker-nav:not(:disabled):hover { background:rgba(255,255,255,.78); }
+.glass-picker-year { width:100%; min-width:0; padding:3px 8px; border:1px solid rgba(91,158,194,.32); background:rgba(255,255,255,.66); text-align:center; font-weight:700; }
+.glass-picker-grid { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:2px 2px; }
+.glass-picker-grid th { padding:2px 0 5px; color:#586f80; font-size:10px; font-weight:600; text-align:center; }
+.glass-picker-grid td { padding:0; text-align:center; }
+.glass-picker-day, .glass-picker-month {
+  display:grid; place-items:center; width:100%; min-width:0; min-height:31px; padding:0; border:1px solid transparent;
+  border-radius:10px; color:#23465e; background:transparent; font:inherit; cursor:pointer;
+}
+.glass-picker-day.is-outside { color:#5b7284; }
+.glass-picker-day:not(:disabled):hover, .glass-picker-month:not(:disabled):hover { background:rgba(255,255,255,.75); border-color:rgba(93,166,204,.25); }
+.glass-picker-day[aria-current="date"] { box-shadow:inset 0 0 0 1px #38a4d6; }
+.glass-picker-day.is-selected, .glass-picker-month.is-selected { color:#fff; background:#0789ca; box-shadow:0 3px 8px rgba(3,105,161,.24), inset 0 1px rgba(255,255,255,.3); }
+.glass-picker-day.is-selected:hover, .glass-picker-month.is-selected:hover { color:#fff; background:#067bb5; }
+.glass-picker-day:disabled, .glass-picker-month:disabled { opacity:.32; cursor:default; }
+.glass-picker-day:focus-visible, .glass-picker-month:focus-visible, .glass-picker-header button:focus-visible,
+.glass-picker-year:focus-visible, .glass-picker-action:focus-visible { outline:2px solid #0284c7; outline-offset:1px; }
+.glass-picker-months { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; padding:4px 1px; }
+.glass-picker-month { min-height:43px; font-weight:600; }
+.glass-picker-footer { display:flex; justify-content:flex-end; gap:4px; align-items:center; margin-top:8px; padding-top:7px; border-top:1px solid rgba(95,158,188,.18); }
+.glass-picker-action { min-height:28px; padding:4px 9px; border:0; border-radius:8px; color:#397193; background:transparent; font:inherit; cursor:pointer; }
+.glass-picker-action:hover { background:rgba(255,255,255,.7); }
+.glass-picker-today { color:#067bb5; font-weight:700; }
+.glass-picker-action[data-action="back"] { margin-right:auto; }
+html[data-theme="dark"] .glass-date-picker {
+  color:#e1f5ff; border-color:rgba(184,224,248,.24);
+  background:linear-gradient(145deg,rgba(30,57,78,.94),rgba(27,52,72,.89) 52%,rgba(39,72,96,.94));
+  box-shadow:0 16px 38px rgba(0,0,0,.42), 0 3px 10px rgba(0,0,0,.2), inset 0 1px rgba(220,247,255,.16);
+}
+html[data-theme="dark"] .glass-picker-nav, html[data-theme="dark"] .glass-picker-year { color:#e1f5ff; background:rgba(83,133,165,.22); }
+html[data-theme="dark"] .glass-picker-title:hover, html[data-theme="dark"] .glass-picker-nav:not(:disabled):hover,
+html[data-theme="dark"] .glass-picker-day:not(:disabled):hover, html[data-theme="dark"] .glass-picker-month:not(:disabled):hover,
+html[data-theme="dark"] .glass-picker-action:hover { background:rgba(119,185,225,.20); }
+html[data-theme="dark"] .glass-picker-grid th { color:#a5c4d7; }
+html[data-theme="dark"] .glass-picker-day, html[data-theme="dark"] .glass-picker-month { color:#d6efff; }
+html[data-theme="dark"] .glass-picker-day.is-outside { color:#9db8ca; }
+html[data-theme="dark"] .glass-picker-day.is-selected, html[data-theme="dark"] .glass-picker-month.is-selected { color:#fff; background:#087fb9; }
+html[data-theme="dark"] .glass-picker-action { color:#b8def3; }
+html[data-theme="dark"] .glass-picker-today { color:#85d7ff; }
+@media (max-height:420px) {
+  .glass-date-picker { padding:9px; }
+  .glass-picker-day { min-height:27px; }
+  .glass-picker-header { margin-bottom:4px; }
+  .glass-picker-footer { margin-top:4px; padding-top:4px; }
+}
+@media (prefers-reduced-transparency:reduce) {
+  .glass-date-picker { background:#f3fbff; -webkit-backdrop-filter:none; backdrop-filter:none; }
+  html[data-theme="dark"] .glass-date-picker { background:#203a50; }
+}
+@media (forced-colors:active) {
+  .glass-date-picker, html[data-theme="dark"] .glass-date-picker { background:Canvas; color:CanvasText; border:1px solid CanvasText; -webkit-backdrop-filter:none; backdrop-filter:none; }
+  .glass-picker-day.is-selected, .glass-picker-month.is-selected { background:Highlight; color:HighlightText; }
+  .calendar-mode[data-motion-ready="true"]::before { background:Highlight; }
+  .calendar-mode[data-motion-ready="true"] button[aria-pressed="true"] { color:HighlightText; }
+}
+@media (prefers-reduced-motion:reduce) {
+  /* Match the speed selector's specificity so slow/fast cannot override this. */
+  html, html[data-motion-speed] { --ui-duration:0ms; --ui-short-duration:0ms; }
+  .glass-date-picker, .glass-date-picker *, .calendar-mode::before { animation-duration:.001ms !important; transition-duration:.001ms !important; }
+}
+.settings-panel[data-closing="true"], .calendar-dialog[data-closing="true"] { pointer-events:none; }
+/* Keep theme, field and analysis feedback as gentle as the other controls. */
+body, .header, .status-bar, .settings-panel, .calendar-toolbar, .analysis-toolbar,
+.analysis-hero, .analysis-day-summary, .analysis-task, .calendar-dialog {
+  transition:background-color var(--ui-duration) ease, color var(--ui-duration) ease,
+    border-color var(--ui-duration) ease, box-shadow var(--ui-duration) ease;
+}
+html[data-motion-style] .profile-field select {
+  transition:border-color var(--ui-short-duration) ease, box-shadow var(--ui-short-duration) ease,
+    background-color var(--ui-short-duration) ease;
+}
+.analysis-day-summary::before, .chevron-icon { transition:transform var(--ui-short-duration) var(--ui-easing); }
