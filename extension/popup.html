@@ -738,30 +738,36 @@
     @media (max-width:749px) { .profile-grid { grid-template-columns:repeat(2, minmax(0, 1fr)); gap:11px; } }
     @media (max-width:450px) { .profile-grid { grid-template-columns:minmax(0, 1fr); } }
 
-    /* Beta is limited to the calendar; the existing analysis remains unchanged. */
-    .calendar-tab-beta { display:inline-block; margin-left:3px; padding:2px 5px; border-radius:5px; color:#986000; background:#fff2d2; font-size:9px; font-weight:700; line-height:1; vertical-align:1px; }
     .calendar-toolbar-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
     .calendar-toolbar-top .calendar-mode { flex:1; min-width:0; }
-    .calendar-beta-note { display:flex; align-items:center; gap:5px; flex:none; font-size:11px; color:#8a5b0c; }
-    .calendar-beta-note span:first-child { border-radius:5px; padding:3px 6px; background:#fff2d2; color:#986000; font-size:10px; font-weight:700; }
-    html[data-theme="dark"] .calendar-tab-beta, html[data-theme="dark"] .calendar-beta-note span:first-child { color:#ffe0a1; background:#5a401b; }
-    html[data-theme="dark"] .calendar-beta-note { color:#f4d39b; }
 
-    /* Light feedback without changing any tab or data logic. */
-    @keyframes better-sms-panel-in {
-      from { opacity:.72; transform:translateY(6px); }
-      to { opacity:1; transform:translateY(0); }
-    }
+    /* Compact transition settings and a self-contained example preview. */
+    .motion-settings-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+    .motion-settings-grid label { display:flex; flex-direction:column; gap:5px; color:#64748b; font-size:11px; font-weight:600; }
+    .motion-settings-grid select { width:100%; min-width:0; min-height:32px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; font:inherit; cursor:pointer; }
+    .motion-settings-grid select:disabled { opacity:.5; cursor:not-allowed; }
+    .motion-preview-row { display:flex; align-items:center; gap:9px; margin-top:9px; }
+    .motion-preview-frame { display:grid; place-items:center; flex:1; min-width:0; height:42px; overflow:hidden; border:1px solid #d9ebf7; border-radius:8px; background:#f1f9fe; }
+    .motion-preview-card { display:flex; align-items:center; gap:7px; width:80%; height:28px; padding:0 9px; border:1px solid #d6eaf6; border-radius:6px; color:#40728e; background:#fff; box-shadow:0 2px 5px rgba(3,105,161,.08); font-size:11px; font-weight:650; }
+    .motion-preview-dot { flex:none; width:8px; height:8px; border-radius:50%; background:#38a8dd; }
+    .motion-status { margin:6px 0 0; color:#64748b; font-size:10px; line-height:1.45; }
+    html[data-theme="dark"] .motion-settings-grid label, html[data-theme="dark"] .motion-status { color:#b5c6d8; }
+    html[data-theme="dark"] .motion-settings-grid select { color:#e4eef8; background:#1b2b40; border-color:#4b5e76; }
+    html[data-theme="dark"] .motion-preview-frame { background:#132b40; border-color:#34516b; }
+    html[data-theme="dark"] .motion-preview-card { color:#c2e8ff; background:#223c52; border-color:#41657c; }
+
+    /* An expanding summary changes colour on press but never changes size. */
+    .date-summary:active, .profile-summary:active { background:#dbeafe; }
+    html[data-theme="dark"] .date-summary:active, html[data-theme="dark"] .profile-summary:active { background:#33536d; }
+
+    /* Click feedback for buttons; native expanding summaries never shrink. */
     @media (prefers-reduced-motion: no-preference) {
-      button:not(:disabled), .date-summary, .profile-summary {
+      button:not(:disabled) {
         transition:transform .14s cubic-bezier(.2,.7,.3,1), background-color .18s ease,
           color .18s ease, border-color .18s ease, box-shadow .18s ease;
       }
+      .date-summary, .profile-summary { transition:background-color .18s ease, color .18s ease; }
       button:not(:disabled):active { transform:scale(.97); }
-      .date-summary:active, .profile-summary:active { transform:scale(.99); }
-      .list-section:not([hidden]), #analysis-section:not([hidden]), #calendar-section:not([hidden]) {
-        animation:better-sms-panel-in .24s cubic-bezier(.2,.7,.3,1);
-      }
     }
     @media (hover:hover) {
       .list-tab:not([aria-selected="true"]):hover, .calendar-mode button:not([aria-pressed="true"]):hover {
@@ -782,7 +788,7 @@
   <div class="header">
     <div class="header-title-group">
       <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.12.0</div>
+      <div class="author">BetterSMS_1.13.0</div>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -877,7 +883,7 @@
     <button type="button" id="tab-homework" class="list-tab" role="tab" aria-controls="homework-section" aria-selected="true"><span id="homework-tab-label">功課</span> <span id="tab-homework-count" class="tab-count">0</span></button>
     <button type="button" id="tab-reminders" class="list-tab" role="tab" aria-controls="reminders-section" aria-selected="false" tabindex="-1">提醒 <span id="tab-reminders-count" class="tab-count">0</span></button>
     <button type="button" id="tab-analysis" class="list-tab" role="tab" aria-controls="analysis-section" aria-selected="false" tabindex="-1">時間分析</button>
-    <button type="button" id="tab-calendar" class="list-tab" role="tab" aria-controls="calendar-section" aria-selected="false" tabindex="-1">月曆 <span class="calendar-tab-beta">Beta</span></button>
+    <button type="button" id="tab-calendar" class="list-tab" role="tab" aria-controls="calendar-section" aria-selected="false" tabindex="-1">月曆</button>
   </div>
   <div id="lists-panel" role="presentation">
     <section id="homework-section" class="list-section" role="tabpanel" aria-labelledby="tab-homework">
@@ -925,7 +931,6 @@
           <button id="calendar-detention" type="button" aria-pressed="true">留堂月曆</button>
           <button id="calendar-quiz" type="button" aria-pressed="false">小測月曆</button>
         </div>
-        <div class="calendar-beta-note"><span>Beta</span><span>正在適配</span></div>
       </div>
       <div class="calendar-month-controls">
         <button id="calendar-previous" class="small-button" type="button" aria-label="上個月">‹</button>
@@ -950,6 +955,32 @@
       <div class="tutorial-replay-copy"><strong>新手教程</strong><small>認識介面，隨時可以重看。</small></div>
       <button id="tutorial-replay" class="small-button" type="button">重看新手教程</button>
     </div>
+    <hr class="settings-divider">
+    <fieldset class="motion-settings">
+      <legend>分頁動態</legend>
+      <div class="motion-settings-grid">
+        <label for="motion-style">效果
+          <select id="motion-style">
+            <option value="book">翻書頁</option>
+            <option value="slide">左右滑動</option>
+            <option value="fade">柔和淡入</option>
+            <option value="off">關閉</option>
+          </select>
+        </label>
+        <label for="motion-speed">速度
+          <select id="motion-speed">
+            <option value="fast">快</option>
+            <option value="normal">中</option>
+            <option value="slow">慢</option>
+          </select>
+        </label>
+      </div>
+      <div class="motion-preview-row">
+        <div class="motion-preview-frame" aria-hidden="true"><div id="motion-preview-card" class="motion-preview-card"><span class="motion-preview-dot"></span><span>頁面預覽</span></div></div>
+        <button id="motion-preview-button" class="small-button" type="button">預覽</button>
+      </div>
+      <p id="motion-status" class="motion-status" aria-live="polite">切換分頁時套用，並跟隨系統的減少動態設定。</p>
+    </fieldset>
     <hr class="settings-divider">
     <fieldset>
       <legend>外觀模式</legend>
@@ -1028,6 +1059,7 @@
   <script src="calendar-parser.js"></script>
   <script src="calendar-client.js"></script>
   <script src="calendar-ui.js"></script>
+  <script src="motion.js"></script>
   <script src="popup.js"></script>
   <script src="tutorial.js"></script>
   <script src="ui-feedback.js"></script>

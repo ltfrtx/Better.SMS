@@ -10,7 +10,7 @@ const calendarFixtures = require('./fixtures/calendar-synthetic.js');
 const root = path.join(__dirname, '..');
 const popupHTML = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const fixture = fs.readFileSync(path.join(__dirname, 'fixtures/sms-synthetic.html'), 'utf8');
-const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'popup.js'];
+const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'motion.js', 'popup.js'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const sampleProfile = { x1: 'PHY', x2: 'CHEM', x3: 'ICT', mathGroup: 'Gp6', modules: 'NONE', dateFilter: 'ALL' };
 
@@ -762,4 +762,66 @@ test('existing Group and X storage values survive the long-name display update',
     assert.equal(doc.querySelector('#profile-math').value,'Gp5');
     assert.equal(doc.querySelector('#profile-x2').value,'TH');
     assert.match(doc.querySelector('#profile-summary-tag').textContent,/Group 5.*Physics \(LWY\).*THS \(CLY\).*ICT \(YMT\)/);
+});
+
+test('motion settings preview and save without altering profile, date or completion state', async t => {
+    const oldState = { dateFilter:'ALL', mathGroup:'Gp6', x1:'PHY', x2:'CHEM', x3:'ICT',
+        viewMode:'tabs', activeTab:'homework', theme:'dark', futureFlag:'retained' };
+    const completion = { 'fictional-completion-id':true };
+    const app = makePopup({ store: { savedState:oldState, completedHomeworkMap:completion } });
+    t.after(() => app.dom.window.close());
+    const { window:w, doc:d, store } = app;
+    await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(d.querySelector('#motion-style').value, 'book');
+    assert.equal(d.querySelector('#motion-speed').value, 'normal');
+    assert.equal(d.documentElement.dataset.theme, 'dark');
+    const animations = [], byElement = new WeakMap();
+    w.Element.prototype.getAnimations = function() { return (byElement.get(this) || []).filter(a => !a.canceled); };
+    w.Element.prototype.animate = function(frames, timing) {
+        const animation = { id:'', canceled:false, cancel() { this.canceled = true; } };
+        const list = byElement.get(this) || []; list.push(animation); byElement.set(this, list);
+        animations.push({ element:this, frames, timing, animation });
+        return animation;
+    };
+    change(w, d.querySelector('#motion-style'), 'slide');
+    change(w, d.querySelector('#motion-speed'), 'slow');
+    assert.equal(animations.at(-1).element.id, 'motion-preview-card');
+    assert.equal(animations.at(-1).timing.duration, 520);
+    assert.match(animations.at(-1).frames[0].transform, /translateX/);
+    assert.equal(d.querySelector('#tab-homework').getAttribute('aria-selected'), 'true');
+    change(w, d.querySelector('#motion-style'), 'off');
+    assert.equal(d.querySelector('#motion-speed').disabled, true);
+    assert.match(d.querySelector('#motion-status').textContent, /已關閉/);
+    const count = animations.length;
+    d.querySelector('#motion-preview-button').click();
+    assert.equal(animations.length, count);
+    await waitFor(() => store.savedState.motionStyle === 'off' && store.savedState.motionSpeed === 'slow');
+    for (const key of ['dateFilter','mathGroup','x1','x2','x3','viewMode','activeTab','theme','futureFlag']) {
+        assert.equal(store.savedState[key], oldState[key], `changed ${key}`);
+    }
+    assert.deepEqual(store.completedHomeworkMap, completion);
+    change(w, d.querySelector('#motion-style'), 'fade');
+    change(w, d.querySelector('#motion-speed'), 'fast');
+    await waitFor(() => store.savedState.motionStyle === 'fade' && store.savedState.motionSpeed === 'fast');
+    assert.equal(d.querySelector('#motion-speed').disabled, false);
+    d.querySelector('#tab-reminders').click();
+    assert.equal(animations.at(-1).element.id, 'reminders-section');
+    assert.equal(animations.at(-1).timing.duration, 180);
+    const previous = animations.at(-1).animation;
+    d.querySelector('#tab-analysis').click();
+    assert.equal(previous.canceled, true);
+    assert.equal(animations.at(-1).element.id, 'analysis-section');
+    assert.equal(d.querySelector('#analysis-section').hidden, false);
+    assert.deepEqual(store.completedHomeworkMap, completion);
+    assert.deepEqual(app.errors, []);
+});
+
+test('invalid stored motion values fall back without clearing other preferences', async t => {
+    const app = makePopup({ store:{ savedState:{ motionStyle:'bogus', motionSpeed:'bad', theme:'dark', viewMode:'stacked' } } });
+    t.after(() => app.dom.window.close());
+    await waitFor(() => app.doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(app.doc.querySelector('#motion-style').value, 'book');
+    assert.equal(app.doc.querySelector('#motion-speed').value, 'normal');
+    assert.equal(app.doc.documentElement.dataset.theme, 'dark');
+    assert.equal(app.doc.querySelector('input[name="view-mode"][value="stacked"]').checked, true);
 });

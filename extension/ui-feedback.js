@@ -3,7 +3,7 @@
     'use strict';
 
     document.addEventListener('click', event => {
-        const target = event.target instanceof Element ? event.target.closest('button, summary') : null;
+        const target = event.target instanceof Element ? event.target.closest('button') : null;
         if (!target || target.matches(':disabled') || typeof target.animate !== 'function') return;
         if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 

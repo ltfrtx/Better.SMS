@@ -36,12 +36,13 @@ test('removed calendar explanation stays absent but controls remain intact', () 
     }
 });
 
-test('soft interaction animations include a reduced-motion alternative', () => {
-    assert.match(html, /@keyframes\s+better-sms-panel-in/);
+test('buttons keep feedback but expanding date summaries never shrink on press', () => {
     assert.match(html, /prefers-reduced-motion:\s*no-preference/);
     assert.match(html, /prefers-reduced-motion:\s*reduce/);
     assert.match(html, /button:not\(:disabled\):active\s*\{\s*transform:scale\(\.97\)/);
-    assert.match(html, /#analysis-section:not\(\[hidden\]\).*#calendar-section:not\(\[hidden\]\)/);
+    assert.match(html, /\.date-summary:active,\s*\.profile-summary:active\s*\{\s*background:/);
+    assert.doesNotMatch(html, /\.date-summary:active[^{}]*\{[^}]*transform\s*:/);
+    assert.doesNotMatch(html, /@keyframes\s+better-sms-panel-in/);
 });
 
 test('analysis scope caption is absent for loaded, empty and unavailable data', () => {
@@ -61,7 +62,7 @@ test('analysis scope caption is absent for loaded, empty and unavailable data', 
 });
 
 
-test('click feedback works for buttons and summaries, and respects reduced motion', () => {
+test('click feedback works for buttons, leaves summaries unscaled, and respects reduced motion', () => {
     const dom = new JSDOM('<button id="control"><span>按</span></button><button id="disabled" disabled>不可用</button><details><summary id="summary">開啟</summary></details>', {runScripts:'outside-only'});
     const {window:w}=dom, observed=[]; let reduce=false;
     w.matchMedia = () => ({matches:reduce});
@@ -73,9 +74,9 @@ test('click feedback works for buttons and summaries, and respects reduced motio
     w.document.querySelector('#control span').click();
     w.document.querySelector('#summary').click();
     w.document.querySelector('#disabled').click();
-    assert.deepEqual(observed.map(e=>e.id),['control','summary']);
+    assert.deepEqual(observed.map(e=>e.id),['control']);
     assert.equal(observed[0].settings.duration,200);
     reduce=true;w.document.querySelector('#control').click();
-    assert.equal(observed.length,2);
+    assert.equal(observed.length,1);
     dom.window.close();
 });

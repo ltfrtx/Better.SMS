@@ -1,0 +1,458 @@
+/* Optional browser integration test. Uses only fictional fixtures and blocks
+ * all real HTTP traffic. Requires Playwright Chromium and a graphical display
+ * (on Linux, run with xvfb-run). Set BETTERSMS_OLD_EXTENSIONS to colon-separated
+ * paths of old unpacked versions to test real same-ID Chrome updates. */
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const calendar = require('../tests/fixtures/calendar-synthetic.js');
+
+const source = path.resolve(process.env.BETTERSMS_EXTENSION || path.join(__dirname, '..'));
+const fixture = fs.readFileSync(path.join(source, 'tests/fixtures/sms-synthetic.html'), 'utf8');
+const manifest = JSON.parse(fs.readFileSync(path.join(source, 'manifest.json'), 'utf8'));
+const version = manifest.version, versionName = manifest.version_name || version;
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'bettersms-browser-'));
+const screens = process.env.BETTERSMS_SCREENSHOT_DIR || '';
+const oldExtensions = (process.env.BETTERSMS_OLD_EXTENSIONS || '').split(path.delimiter).filter(Boolean);
+const fixedDate = '2026-10-29';
+const fictionalTeacher = '示例老師';
+const fictionalName = '虛構閱讀練習';
+const completedId = `29/10/2026_English_${fictionalName}_${fictionalTeacher}`;
+const originalState = {
+    dateFilter:'ALL', fromDate:fixedDate, mathGroup:'ALL', x1:'ALL', x2:'ALL', x3:'ALL',
+    viewMode:'tabs', activeTab:'homework', theme:'light', futureFlag:'fictional-preserved-value'
+};
+let contextCount = 0;
+
+function fakeRecords(date) {
+    const hw = `<tbody>
+      <tr><td>29/10/2026</td><td>1</td><td>English</td><td>${fictionalName}</td><td>20 分鐘</td><td>${fictionalTeacher}</td></tr>
+      <tr><td>30/10/2026</td><td>2</td><td>中文</td><td>虛構寫作練習</td><td>15 分鐘</td><td>${fictionalTeacher}</td></tr>
+    </tbody>`;
+    const reminders = `<tbody><tr><td>29/10/2026</td><td>1</td><td>English</td><td>虛構提示</td><td>5 分鐘</td><td>${fictionalTeacher}</td></tr></tbody>`;
+    let index = 0;
+    return fixture.replace(/<tbody>[\s\S]*?<\/tbody>/g, () => [hw, reminders][index++] || '<tbody></tbody>')
+        .replaceAll('value="2026-10-29"', `value="${date}"`);
+}
+
+async function launch(extension, viewport = {width:800, height:600}) {
+    const dir = path.join(scratch, `profile-${++contextCount}`);
+    const context = await chromium.launchPersistentContext(dir, {
+        headless:false, viewport, locale:'zh-HK', timezoneId:'Asia/Hong_Kong',
+        args:[`--disable-extensions-except=${extension}`, `--load-extension=${extension}`,
+            '--no-sandbox', '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND']
+    });
+    await context.route('**/*', async route => {
+        const url = route.request().url();
+        if (!url.startsWith('https://sms.twghlkss.edu.hk/')) {
+            if (/^https?:/i.test(url)) return route.abort();
+            return route.continue();
+        }
+        const request = new URL(url);
+        let body = '';
+        if (request.pathname === '/student/records.php') {
+            body = fakeRecords(request.searchParams.get('date') || fixedDate);
+        } else if (request.pathname === '/student/detention-calendar.php') {
+            body = calendar.detention(request.searchParams.get('month'));
+        } else if (request.pathname === '/student/exam-calendar.php') {
+            body = calendar.quiz(request.searchParams.get('month'), { events:[
+                { day:2, subject:'English', title:'Fictional quiz', category:'Quiz · Core', author:'Added by EXAMPLE', notes:'Fictional practice' }
+            ] });
+        } else return route.abort();
+        return route.fulfill({status:200, contentType:'text/html; charset=utf-8', body});
+    });
+    await context.addInitScript(() => {
+        // Keep fictional records and relative date filters deterministic.
+        if (location.protocol === 'chrome-extension:') {
+            const RealDate = window.Date, fixed = new RealDate('2026-10-29T02:00:00.000Z').getTime();
+            window.Date = class FixedDate extends RealDate {
+                constructor(...args) { if (args.length) super(...args); else super(fixed); }
+                static now() { return fixed; }
+            };
+        }
+        window.__betterSmsAnimationLog = [];
+        const original = Element.prototype.animate;
+        if (typeof original === 'function') Element.prototype.animate = function(frames, timing) {
+            window.__betterSmsAnimationLog.push({elementId:this.id, frames, timing});
+            return original.call(this, frames, timing);
+        };
+    });
+    return context;
+}
+
+async function workerFor(context) {
+    return context.serviceWorkers()[0] || await context.waitForEvent('serviceworker', {timeout:15000});
+}
+async function stableStorage(page, expected) {
+    await page.waitForFunction(expected => new Promise(resolve => {
+        chrome.storage.local.get(null, data => {
+            const saved = Object.entries(expected.saved || {}).every(([key,value]) => data.savedState && data.savedState[key] === value);
+            const tutorial = expected.tutorial === undefined || data.betterSmsTutorialV1 === expected.tutorial;
+            resolve(saved && tutorial);
+        });
+    }), expected, {timeout:10000});
+}
+async function currentStorage(page) {
+    return page.evaluate(() => new Promise(resolve => chrome.storage.local.get(null, resolve)));
+}
+async function settings(page) {
+    if (await page.locator('#settings-panel').isHidden()) await page.locator('#settings-button').click();
+    await page.locator('#motion-style').waitFor({state:'visible'});
+}
+async function closeSettings(page) {
+    if (await page.locator('#settings-panel').isVisible()) await page.locator('#settings-close').click();
+}
+async function waitSynced(page) { await page.locator('#sync-status.synced').waitFor({state:'visible', timeout:15000}); }
+async function screenshot(page, name) {
+    if (!screens) return;
+    fs.mkdirSync(screens, {recursive:true});
+    await page.screenshot({path:path.join(screens, name), timeout:12000});
+}
+
+async function completeTutorial(page) {
+    const before = (await currentStorage(page)).completedHomeworkMap || {};
+    for (let step = 1; step <= 6; step++) {
+        assert.match(await page.locator('#tutorial-progress').textContent(), new RegExp(`第 ${step} 步，共 6 步`));
+        if (step === 3) await page.locator('#tutorial-demo-check').check();
+        await page.locator('#tutorial-next').click();
+    }
+    assert.equal(await page.locator('#tutorial-layer').isHidden(), true);
+    assert.deepEqual((await currentStorage(page)).completedHomeworkMap || {}, before);
+    await stableStorage(page, {tutorial:'done'});
+}
+
+async function nativePopupProbe(context, worker, regularPage, id) {
+    const cdp = await context.newCDPSession(regularPage);
+    const original = await cdp.send('Target.getTargets');
+    const previous = new Set(original.targetInfos.map(t => t.targetId));
+    await worker.evaluate(() => chrome.action.openPopup());
+    let target;
+    for (let n = 0; n < 100; n++) {
+        const current = await cdp.send('Target.getTargets');
+        target = current.targetInfos.find(t => !previous.has(t.targetId) && t.url === `chrome-extension://${id}/popup.html`);
+        if (target) break;
+        await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.ok(target, 'real toolbar action popup not found');
+    const { sessionId } = await cdp.send('Target.attachToTarget', {targetId:target.targetId, flatten:false});
+    const response = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('native popup inspection timed out')), 5000);
+        const handler = event => {
+            if (event.sessionId !== sessionId) return;
+            const data = JSON.parse(event.message);
+            if (data.id !== 42) return;
+            clearTimeout(timer); cdp.off('Target.receivedMessageFromTarget', handler); resolve(data);
+        };
+        cdp.on('Target.receivedMessageFromTarget', handler);
+    });
+    const expression = `new Promise(resolve => setTimeout(() => {
+        const button = document.querySelector('#settings-button'); button.click();
+        const panel = document.querySelector('#settings-panel'); const r = panel.getBoundingClientRect();
+        resolve({width:innerWidth,height:innerHeight,htmlWidth:document.documentElement.scrollWidth,
+            open:!panel.hidden,left:r.left,right:r.right,hasControls:!!document.querySelector('#motion-style') && !!document.querySelector('#motion-speed')});
+    }, 300))`;
+    await cdp.send('Target.sendMessageToTarget', {sessionId, message:JSON.stringify({id:42, method:'Runtime.evaluate',
+        params:{expression, awaitPromise:true, returnByValue:true}})});
+    const data = await response;
+    assert.ok(!data.error, 'native popup evaluation failed');
+    const result = data.result.result.value;
+    assert.ok(result.width >= 240 && result.width <= 800 && result.height >= 200 && result.height <= 600);
+    assert.equal(result.open, true); assert.equal(result.hasControls, true);
+    assert.ok(result.left >= -1 && result.right <= result.width + 1);
+    assert.ok(result.htmlWidth <= result.width + 1, 'native popup has horizontal overflow');
+    await cdp.send('Target.closeTarget', {targetId:target.targetId});
+    await cdp.detach();
+}
+
+async function measurePressedSummary(page, selector) {
+    const summary = page.locator(selector);
+    await summary.scrollIntoViewIfNeeded();
+    const box = await summary.boundingBox();
+    await page.mouse.move(box.x + box.width * .35, box.y + box.height / 2);
+    await page.waitForTimeout(200);
+    const before = await summary.evaluate(el => {
+        const r = el.getBoundingClientRect(); return {left:r.left, width:r.width, background:getComputedStyle(el).backgroundColor, transform:getComputedStyle(el).transform};
+    });
+    await page.mouse.down();
+    await page.waitForTimeout(90);
+    const pressed = await summary.evaluate(el => {
+        const r = el.getBoundingClientRect(); return {left:r.left, width:r.width, background:getComputedStyle(el).backgroundColor, transform:getComputedStyle(el).transform};
+    });
+    assert.equal(before.transform, 'none'); assert.equal(pressed.transform, 'none');
+    assert.ok(Math.abs(before.left - pressed.left) < .25 && Math.abs(before.width - pressed.width) < .25, 'summary moved when pressed');
+    assert.notEqual(before.background, pressed.background, 'summary press has no colour feedback');
+    await page.mouse.up();
+    assert.equal(await summary.evaluate(el => el.parentElement.open), true);
+    const after = await summary.evaluate(el => { const r = el.getBoundingClientRect(); return {left:r.left, width:r.width}; });
+    assert.ok(Math.abs(before.left - after.left) < .25 && Math.abs(before.width - after.width) < .25);
+}
+
+async function clickAndInspect(page, selector, paneId, freeze = false) {
+    return page.evaluate(({selector,paneId,freeze}) => {
+        window.__betterSmsAnimationLog.length = 0;
+        document.querySelector(selector).click();
+        const pane = document.getElementById(paneId);
+        const animation = pane.getAnimations().find(a => a.id === 'better-sms-tab');
+        if (animation && freeze) { animation.pause(); animation.currentTime = animation.effect.getTiming().duration / 2; }
+        return { selected:document.querySelector(selector).getAttribute('aria-selected'), hidden:pane.hidden,
+            animation:animation ? {duration:animation.effect.getTiming().duration, frames:animation.effect.getKeyframes()} : null,
+            log:window.__betterSmsAnimationLog.map(item => item.elementId) };
+    }, {selector,paneId,freeze});
+}
+function checkFrame(style, result, sign = 1) {
+    assert.ok(result.animation, `${style} transition was not played`);
+    const transform = result.animation.frames[0].transform;
+    if (style === 'book') assert.match(transform, sign > 0 ? /rotateY\(-28deg\)/ : /rotateY\(28deg\)/);
+    if (style === 'slide') assert.match(transform, sign > 0 ? /translateX\(22px\)/ : /translateX\(-22px\)/);
+    if (style === 'fade') assert.match(transform, /translateY\(4px\)/);
+}
+
+async function mainBrowser() {
+    const context = await launch(source);
+    const errors = [];
+    try {
+        const worker = await workerFor(context), id = new URL(worker.url()).host;
+        const page = await context.newPage();
+        page.on('pageerror', error => errors.push(error.message));
+        await page.goto(`chrome-extension://${id}/popup.html`);
+        await page.locator('#tutorial-layer:not([hidden])').waitFor({state:'visible',timeout:15000});
+        await completeTutorial(page);
+        await page.evaluate(({originalState,completedId}) => chrome.storage.local.set({
+            savedState:originalState, completedHomeworkMap:{[completedId]:true}, betterSmsTutorialV1:'done'
+        }), {originalState,completedId});
+        await page.reload(); await waitSynced(page);
+        assert.equal(await page.locator('#hw-list .hw-card').count(), 2);
+        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(), true);
+        assert.equal(await page.locator('#motion-style').inputValue(), 'book');
+        assert.equal(await page.locator('#motion-speed').inputValue(), 'normal');
+        await nativePopupProbe(context, worker, page, id);
+        console.log('PASS: real toolbar popup, fresh six-step tutorial and fictional completion');
+
+        await measurePressedSummary(page, '#date-accordion > summary');
+        await page.locator('#date-accordion .date-btn[data-date-filter="TODAY"]').click();
+        assert.equal(await page.locator('#date-filter-summary').textContent(), '今天');
+        assert.equal(await page.locator('#analysis-date-summary').textContent(), '今天');
+        assert.equal(await page.locator('#hw-list .hw-card').count(),1);
+        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        await page.locator('#date-accordion .date-btn[data-date-filter="TOMORROW"]').click();
+        assert.equal(await page.locator('#hw-list .hw-card').count(),1);
+        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),false);
+        await page.locator('#date-accordion .date-btn[data-date-filter="ALL"]').click();
+        assert.equal(await page.locator('#hw-list .hw-card').count(),2);
+        await page.locator('#date-accordion > summary').click();
+        await page.locator('#tab-analysis').click();
+        await measurePressedSummary(page, '#analysis-date-accordion > summary');
+        await page.locator('#analysis-date-accordion .date-btn[data-date-filter="TODAY"]').click();
+        assert.equal(await page.locator('#date-filter-summary').textContent(), '今天');
+        await page.locator('#analysis-date-accordion .date-btn[data-date-filter="ALL"]').click();
+        await page.locator('#analysis-date-accordion > summary').click();
+        await page.locator('#tab-homework').click();
+        console.log('PASS: both date summaries stay fixed on press, expand and share filter state');
+
+        await settings(page);
+        assert.deepEqual(await page.locator('#motion-style option').allTextContents(), ['翻書頁','左右滑動','柔和淡入','關閉']);
+        assert.deepEqual(await page.locator('#motion-speed option').allTextContents(), ['快','中','慢']);
+        const durations = {fast:180,normal:320,slow:520};
+        for (const style of ['book','slide','fade']) {
+            for (const [speed,duration] of Object.entries(durations)) {
+                await settings(page);
+                await page.locator('#motion-style').selectOption(style);
+                await page.locator('#motion-speed').selectOption(speed);
+                await stableStorage(page, {saved:{motionStyle:style,motionSpeed:speed}});
+                const preview = await page.evaluate(() => {
+                    document.querySelector('#motion-preview-button').click();
+                    const a = document.querySelector('#motion-preview-card').getAnimations().find(x => x.id === 'better-sms-motion-preview');
+                    return a && {duration:a.effect.getTiming().duration,frames:a.effect.getKeyframes()};
+                });
+                assert.ok(preview); assert.equal(preview.duration,duration);
+                checkFrame(style, {animation:preview});
+                await closeSettings(page);
+                await page.evaluate(() => document.querySelector('#tab-homework').click());
+                const freeze = Boolean(screens && speed === 'slow');
+                const forward = await clickAndInspect(page,'#tab-reminders','reminders-section',freeze);
+                assert.equal(forward.selected,'true'); assert.equal(forward.hidden,false);
+                assert.equal(forward.animation.duration,duration); checkFrame(style,forward,1);
+                if (freeze) {
+                    await screenshot(page,`${style}-mid.png`);
+                    await page.evaluate(() => document.querySelector('#reminders-section').getAnimations().filter(a=>a.id==='better-sms-tab').forEach(a=>a.finish()));
+                }
+                const backwards = await clickAndInspect(page,'#tab-homework','homework-section');
+                assert.equal(backwards.selected,'true'); assert.equal(backwards.hidden,false);
+                assert.equal(backwards.animation.duration,duration); checkFrame(style,backwards,-1);
+                await stableStorage(page, {saved:{motionStyle:style,motionSpeed:speed,activeTab:'homework'}});
+                await page.reload(); await waitSynced(page);
+                assert.equal(await page.locator('#motion-style').inputValue(),style);
+                assert.equal(await page.locator('#motion-speed').inputValue(),speed);
+                assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+            }
+            console.log(`PASS: ${style}, three speeds, both directions, preview and saved settings`);
+        }
+
+        await settings(page);
+        await page.locator('#motion-style').selectOption('off');
+        assert.equal(await page.locator('#motion-speed').isDisabled(),true);
+        await closeSettings(page);
+        const off = await clickAndInspect(page,'#tab-reminders','reminders-section');
+        assert.equal(off.animation,null); assert.ok(off.log.includes('tab-reminders'), 'button click feedback missing when tabs are off');
+        await stableStorage(page, {saved:{motionStyle:'off',motionSpeed:'slow',activeTab:'reminders'}});
+        await page.reload(); await waitSynced(page);
+        assert.equal(await page.locator('#motion-style').inputValue(),'off');
+        assert.equal(await page.locator('#motion-speed').inputValue(),'slow');
+        console.log('PASS: transition off persists while button feedback remains');
+
+        await settings(page);
+        await page.locator('#motion-style').selectOption('book');
+        await page.locator('#motion-speed').selectOption('slow');
+        await closeSettings(page);
+        await page.evaluate(() => document.querySelector('#tab-homework').click());
+        const beforeReduce = await clickAndInspect(page,'#tab-reminders','reminders-section',true);
+        assert.ok(beforeReduce.animation);
+        await page.emulateMedia({reducedMotion:'reduce'});
+        await page.waitForFunction(() => matchMedia('(prefers-reduced-motion: reduce)').matches &&
+            !document.getAnimations().some(a => ['better-sms-tab','better-sms-click','better-sms-motion-preview'].includes(a.id)));
+        const reduced = await clickAndInspect(page,'#tab-homework','homework-section');
+        assert.equal(reduced.animation,null); assert.equal(reduced.log.includes('tab-homework'),false);
+        await settings(page);
+        await page.locator('#motion-preview-button').click();
+        assert.match(await page.locator('#motion-status').textContent(),/系統已設定減少動態/);
+        await closeSettings(page);
+        await page.emulateMedia({reducedMotion:'no-preference'});
+        await page.waitForFunction(() => document.querySelector('#motion-status').textContent.includes('跟隨系統'));
+        const resumed = await clickAndInspect(page,'#tab-reminders','reminders-section');
+        checkFrame('book',resumed,1);
+        console.log('PASS: reduced motion interrupts active effects and normal motion resumes');
+
+        await settings(page);
+        await page.locator('input[name="view-mode"][value="stacked"]').check();
+        await closeSettings(page);
+        await page.evaluate(() => document.querySelector('#tab-analysis').click());
+        const stacked = await clickAndInspect(page,'#tab-homework','lists-panel');
+        checkFrame('book',stacked,-1);
+        assert.equal(await page.locator('#tab-reminders').isHidden(),true);
+        assert.equal(await page.locator('#homework-section').isVisible(),true);
+        assert.equal(await page.locator('#reminders-section').isVisible(),true);
+        await settings(page);
+        await page.locator('input[name="view-mode"][value="tabs"]').check();
+        await closeSettings(page);
+        const rapid = await page.evaluate(() => {
+            ['calendar','reminders','analysis','homework'].forEach(name => document.getElementById(`tab-${name}`).click());
+            const ids = ['lists-panel','homework-section','reminders-section','analysis-section','calendar-section'];
+            return { selected:document.querySelector('[role="tab"][aria-selected="true"]').id,
+                active:ids.flatMap(id => document.getElementById(id).getAnimations().filter(a=>a.id==='better-sms-tab').map(()=>id)) };
+        });
+        assert.equal(rapid.selected,'tab-homework'); assert.deepEqual(rapid.active,['homework-section']);
+        await page.locator('#tab-homework').focus(); await page.keyboard.press('ArrowRight');
+        assert.equal(await page.locator('#tab-reminders').getAttribute('aria-selected'),'true');
+        assert.equal(await page.evaluate(() => document.activeElement.id),'tab-reminders');
+        await page.keyboard.press('End'); assert.equal(await page.locator('#tab-calendar').getAttribute('aria-selected'),'true');
+        await page.keyboard.press('Home'); assert.equal(await page.locator('#tab-homework').getAttribute('aria-selected'),'true');
+        console.log('PASS: stacked mode, rapid tab switching and keyboard navigation');
+
+        await page.locator('#tab-calendar').click();
+        assert.doesNotMatch(await page.locator('#tab-calendar').textContent(),/Beta|正在適配/i);
+        assert.doesNotMatch(await page.locator('#calendar-section').textContent(),/Beta|正在適配/i);
+        await page.locator('#calendar-content .calendar-grid').waitFor({state:'visible'});
+        await page.locator('#calendar-quiz').click();
+        await page.waitForFunction(() => document.querySelector('#calendar-quiz').getAttribute('aria-pressed') === 'true' &&
+            document.querySelector('#calendar-content').textContent.includes('Fictional quiz'));
+        const month = await page.locator('#calendar-month').inputValue();
+        await page.locator('#calendar-previous').click();
+        await page.waitForFunction(old => document.querySelector('#calendar-month').value !== old,month);
+        await page.locator('#tab-homework').click();
+        console.log('PASS: calendar labels removed; fictional detention, quiz and month navigation work');
+
+        await settings(page);
+        await page.locator('input[name="theme"][value="dark"]').check();
+        await page.waitForTimeout(300);
+        await screenshot(page,'settings-dark.png');
+        const dark = await page.evaluate(() => ({theme:document.documentElement.dataset.theme,
+            panel:getComputedStyle(document.querySelector('#settings-panel')).backgroundColor,
+            card:getComputedStyle(document.querySelector('#hw-list .hw-card')).backgroundColor}));
+        assert.equal(dark.theme,'dark'); assert.notEqual(dark.panel,'rgb(255, 255, 255)'); assert.notEqual(dark.card,'rgb(255, 255, 255)');
+        await page.locator('input[name="theme"][value="light"]').check();
+        await page.waitForTimeout(250); await screenshot(page,'settings-light.png');
+        await closeSettings(page);
+        await page.setViewportSize({width:320,height:480});
+        await page.waitForTimeout(350);
+        await settings(page);
+        const narrow = await page.evaluate(() => {
+            const r=document.querySelector('#settings-panel').getBoundingClientRect();
+            return {width:innerWidth,left:r.left,right:r.right,root:document.documentElement.scrollWidth};
+        });
+        assert.equal(narrow.width,320); assert.ok(narrow.left>=-1 && narrow.right<=321); assert.ok(narrow.root<=321);
+        await page.locator('#motion-style').selectOption('slide');
+        await page.locator('#motion-speed').selectOption('fast');
+        await stableStorage(page, {saved:{motionStyle:'slide',motionSpeed:'fast'}});
+        await screenshot(page,'settings-narrow.png');
+        await closeSettings(page);
+        await page.setViewportSize({width:800,height:600}); await page.reload(); await waitSynced(page);
+        assert.equal(await page.locator('#motion-style').inputValue(),'slide');
+        assert.equal(await page.locator('#motion-speed').inputValue(),'fast');
+        console.log('PASS: light/dark, narrow settings layout and preference persistence');
+
+        await settings(page); await page.locator('#tutorial-replay').click();
+        await page.locator('#tutorial-layer:not([hidden])').waitFor({state:'visible'});
+        await completeTutorial(page);
+        const data = await currentStorage(page);
+        assert.deepEqual(data.completedHomeworkMap,{[completedId]:true});
+        assert.equal(data.savedState.futureFlag,'fictional-preserved-value');
+        assert.deepEqual(errors,[]);
+        console.log('PASS: replayed tutorial and motion changes preserve fictional profile and completion data');
+    } finally { await context.close(); }
+}
+
+async function upgradeBrowser(oldExtension, index) {
+    const destination = path.join(scratch,`upgrade-extension-${index}`);
+    fs.cpSync(oldExtension,destination,{recursive:true});
+    const oldVersion = JSON.parse(fs.readFileSync(path.join(destination,'manifest.json'),'utf8')).version;
+    const context = await launch(destination,{width:1000,height:800});
+    try {
+        const manager = await context.newPage(); await manager.goto('chrome://extensions/');
+        const toggle = manager.locator('#devMode');
+        if (!await toggle.evaluate(el => el.checked)) await toggle.click();
+        const item = manager.locator('extensions-item').first(); await item.waitFor({state:'attached'});
+        const id = await item.getAttribute('id'); assert.ok(id);
+        const page = await context.newPage(); await page.goto(`chrome-extension://${id}/popup.html`);
+        const oldState = {...originalState, mathGroup:'Gp6', viewMode:'stacked', theme:'dark'};
+        const seed = {savedState:oldState, completedHomeworkMap:{[completedId]:true}};
+        if (oldVersion !== '1.10.1') seed.betterSmsTutorialV1 = 'done';
+        await page.evaluate(seed => chrome.storage.local.set(seed),seed);
+        await page.reload(); await waitSynced(page);
+        assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        const before = await currentStorage(page);
+        await page.close();
+        fs.cpSync(source,destination,{recursive:true,force:true,filter:file => !file.split(path.sep).includes('node_modules')});
+        await item.locator('#dev-reload-button').click();
+        let updated = false;
+        for (let n = 0; n < 100; n++) {
+            updated = await item.evaluate((el, expected) => el.data && [expected.version, expected.versionName].includes(el.data.version), {version,versionName}).catch(() => false);
+            if (updated) break;
+            await new Promise(resolve => setTimeout(resolve,50));
+        }
+        assert.ok(updated,'Chrome did not reload the new extension version');
+        assert.equal(await item.getAttribute('id'),id,'extension ID changed');
+        const updatedPage = await context.newPage(); await updatedPage.goto(`chrome-extension://${id}/popup.html`);
+        await waitSynced(updatedPage);
+        assert.equal(await updatedPage.evaluate(() => chrome.runtime.getManifest().version),version);
+        const after = await currentStorage(updatedPage);
+        for (const key of Object.keys(oldState)) assert.equal(after.savedState[key],before.savedState[key],`upgrade changed ${key}`);
+        assert.deepEqual(after.completedHomeworkMap,before.completedHomeworkMap);
+        assert.equal(await updatedPage.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await updatedPage.locator('#tutorial-layer').isHidden(),true);
+        assert.notEqual(after.betterSmsTutorialV1,'pending');
+        assert.equal(await updatedPage.locator('#motion-style').inputValue(),'book');
+        assert.equal(await updatedPage.locator('#motion-speed').inputValue(),'normal');
+        console.log(`PASS: Chrome same-ID update ${oldVersion} → ${version}, settings and completion preserved`);
+    } finally { await context.close(); }
+}
+
+(async () => {
+    try {
+        await mainBrowser();
+        for (let i=0;i<oldExtensions.length;i++) await upgradeBrowser(oldExtensions[i],i);
+        console.log(`ALL BROWSER CHECKS PASSED (${oldExtensions.length} same-ID updates)`);
+    } finally { fs.rmSync(scratch,{recursive:true,force:true}); }
+})().catch(error => { console.error('BROWSER CHECK FAILED:',error.stack || error.message); process.exitCode=1; });
