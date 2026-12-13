@@ -3,7 +3,6 @@
   position:relative; z-index:5; display:flex; justify-content:flex-start; align-items:center; gap:7px;
   padding:0; margin:0 0 9px; border:0; background:transparent; font-size:11px;
 }
-.header > .sync-actions { margin:8px 0 0; }
 .sync-info-anchor { position:relative; flex:none; min-width:0; }
 .sync-info-button {
   display:inline-flex; align-items:center; gap:7px; max-width:100%; min-height:31px; padding:5px 10px;
@@ -23,7 +22,6 @@
 .sync-info-button[aria-expanded="true"] .sync-chevron { transform:rotate(180deg); }
 .sync-details {
   position:absolute; z-index:12; top:100%; left:0; width:min(275px,calc(100vw - 28px),calc(var(--fit-width,100vw) - 28px));
-  max-height:max(60px,calc(100vh - var(--sticky-header-height,100px) - 8px)); overflow:auto;
   padding:12px; border:1px solid rgba(190,221,237,.9); border-radius:13px;
   color:#456276; background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(238,249,255,.97));
   box-shadow:0 12px 28px rgba(25,78,111,.18),inset 0 1px rgba(255,255,255,.95);
@@ -32,11 +30,7 @@
 .sync-details-heading { color:#164d6b; font-size:12px; }
 .sync-details p { margin:5px 0 0; color:inherit; text-align:left; overflow-wrap:anywhere; }
 .sync-details a { display:inline-block; margin-top:7px; color:#036f9e; font-weight:700; }
-/* If JavaScript enhancement is unavailable, keep the trigger focusable and
-   expose details on hover/focus without expanding the entire sticky header. */
-.sync-info-anchor.is-fallback .sync-details { visibility:hidden; }
-.sync-info-anchor.is-fallback:hover .sync-details,
-.sync-info-anchor.is-fallback:focus-within .sync-details { visibility:visible; }
+.sync-info-anchor.is-fallback .sync-details { position:static; margin-top:5px; }
 .sync-refresh.small-button {
   display:inline-flex; align-items:center; gap:4px; min-height:31px; padding:5px 9px; border-radius:999px;
   color:#39718e; border-color:#d3e5ef; background:#fff; font-size:11px;
@@ -73,7 +67,7 @@
 }
 .quick-filter-row .profile-content { top:calc(100% + 9px); right:-4px; }
 
-/* Completed homework is reordered in JavaScript; both card types remain readable. */
+/* Completion stays in place and remains fully readable, without strikethrough. */
 .hw-card .hw-header { flex-wrap:wrap; gap:6px 8px; }
 .hw-card .hw-check-title { flex:1 1 90px; min-width:0; }
 .hw-card .subject { min-width:0; overflow-wrap:anywhere; }

@@ -143,13 +143,3 @@ html[data-motion-style] .profile-field select {
     background-color var(--ui-short-duration) ease;
 }
 .analysis-day-summary::before, .chevron-icon { transition:transform var(--ui-short-duration) var(--ui-easing); }
-
-/* User-selected low performance mode suppresses CSS motion, not glass effects. */
-html[data-low-performance="true"], html[data-low-performance="true"][data-motion-speed] {
-  --ui-duration:0ms; --ui-short-duration:0ms;
-}
-html[data-low-performance="true"] *,
-html[data-low-performance="true"] *::before,
-html[data-low-performance="true"] *::after {
-  animation:none !important; transition:none !important; scroll-behavior:auto !important;
-}

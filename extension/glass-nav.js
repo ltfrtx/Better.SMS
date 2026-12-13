@@ -20,8 +20,7 @@
             return { refresh() {}, destroy() {} };
         }
         const mapImage = doc.getElementById('liquid-glass-map');
-        const lowPerformance = () => doc.documentElement.dataset.lowPerformance === 'true';
-        const reduced = () => lowPerformance() || (typeof win.matchMedia === 'function' && win.matchMedia(REDUCED_QUERY).matches);
+        const reduced = () => typeof win.matchMedia === 'function' && win.matchMedia(REDUCED_QUERY).matches;
         const state = () => options.getState();
         let frame = 0, previousTime = 0, geometry = null, current = null, target = null;
         let tabGesture = null, contentGesture = null, suppressTabClick = false, suppressContentClick = false;
@@ -223,7 +222,7 @@
                 if (event.cancelable) event.preventDefault();
                 g.lastX = event.clientX;
                 geometry = measure() || geometry;
-                if (geometry && state().motionStyle === 'glass' && !lowPerformance()) {
+                if (geometry && state().motionStyle === 'glass') {
                     const first = geometry.items[0], last = geometry.items.at(-1), base = selectedItem(geometry);
                     moveTo({...base, x:clamp(event.clientX - geometry.bounds.left - g.offset, first.x, last.x)}, reduced());
                 }
@@ -314,7 +313,7 @@
             g.lastX = x; g.lastY = y;
             if (event && event.cancelable && g.kind === 'touch') event.preventDefault();
             const adjacent = neighbor(dx < 0 ? 1 : -1);
-            if (state().motionStyle === 'glass' && geometry && adjacent && !lowPerformance()) {
+            if (state().motionStyle === 'glass' && geometry && adjacent) {
                 const from = selectedItem(geometry), to = geometry.items.find(item => item.button === adjacent);
                 if (from && to) {
                     const fraction = clamp(Math.abs(dx) / Math.max(70, g.container.getBoundingClientRect().width * .36), 0, 1);

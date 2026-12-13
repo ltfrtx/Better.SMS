@@ -8,7 +8,7 @@ const path=require('node:path');
 const {chromium}=require('playwright');
 const calendar=require('../tests/fixtures/calendar-synthetic.js');
 const source=path.resolve(process.env.BETTERSMS_EXTENSION||path.join(__dirname,'..'));
-const scratch=fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-117-refinements-'));
+const scratch=fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1161-refinements-'));
 const screens=process.env.BETTERSMS_REFINEMENT_SCREENSHOTS||'';
 const base=fs.readFileSync(path.join(source,'tests/fixtures/sms-synthetic.html'),'utf8');
 const initial={dateFilter:'ALL',fromDate:'2026-10-29',mathGroup:'Gp6',x1:'HIST',x2:'BIO',x3:'ICT',
@@ -39,12 +39,6 @@ async function waitSaved(page,fields) {
     await page.waitForFunction(expected=>new Promise(resolve=>chrome.storage.local.get('savedState',data=>resolve(
         Object.entries(expected).every(([key,value])=>data.savedState?.[key]===value)))),fields);
 }
-// The menu deliberately floats until hovered; place the real pointer on it
-// before Playwright's stability check, just as a user would when selecting.
-async function pauseSubjectMenu(page) {
-    const panel=page.locator('#better-sms-subject-picker');await panel.waitFor({state:'visible'});
-    const r=await panel.boundingBox();await page.mouse.move(r.x+12,r.y+12);
-}
 async function settings(page) {
     if(await page.locator('#settings-panel').isHidden())await page.locator('#settings-button').click();
     await page.locator('#settings-panel').waitFor({state:'visible'});
@@ -54,11 +48,6 @@ async function closeSettings(page) {
 }
 async function clickTab(page,name) {
     await page.locator(`#tab-${name}`).click();await page.locator(`#tab-${name}[aria-selected="true"]`).waitFor();
-}
-async function breadcrumb(page,name,count) {
-    await page.waitForFunction(({name,count})=>document.querySelector('#breadcrumb-page').textContent===name &&
-        document.querySelector('#total-count').textContent===count,{name,count},{timeout:6000});
-    assert.equal(await page.locator('.breadcrumb-brand').textContent(),'BetterSMS');
 }
 async function openDate(page) {
     if(await page.locator('#date-accordion > summary').getAttribute('aria-expanded')!=='true')
@@ -122,7 +111,6 @@ async function start(viewport) {
 async function main() {
     const app=await start({width:800,height:600}),{page,context}=app;
     try {
-        await breadcrumb(page,'功課','2 項');
         const date=await page.locator('#date-accordion > summary').boundingBox();
         const profile=await page.locator('#profile-accordion > summary').boundingBox();
         assert.ok(Math.abs(date.y-profile.y)<2);assert.ok(date.x+date.width<=profile.x+1);
@@ -138,46 +126,44 @@ async function main() {
 
         const hw=page.locator('#hw-list .hw-card'), reminders=page.locator('#reminder-list .hw-card');
         assert.equal(await hw.count(),2);assert.match(await page.locator('#hw-list').textContent(),/MCED.*IAE/s);
-        const mcedHomework=hw.filter({hasText:'MCED'});
-        assert.equal(await mcedHomework.locator('.completion-badge').isHidden(),true);
-        await mcedHomework.locator('.hw-checkbox').check();
-        assert.equal(await mcedHomework.locator('.completion-badge').isVisible(),true);
-        assert.match(await mcedHomework.locator('.completion-badge').textContent(),/已完成/);
-        assert.equal(await mcedHomework.locator('.content').evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
-        assert.deepEqual(await hw.locator('.subject').allTextContents(),['IAE','MCED']);
-        await clickTab(page,'analysis');await breadcrumb(page,'時間分析','1 項');assert.equal(await page.locator('#analysis-total').textContent(),'25 分鐘');
+        assert.equal(await hw.first().locator('.completion-badge').isHidden(),true);
+        await hw.first().locator('.hw-checkbox').check();
+        assert.equal(await hw.first().locator('.completion-badge').isVisible(),true);
+        assert.match(await hw.first().locator('.completion-badge').textContent(),/已完成/);
+        assert.equal(await hw.first().locator('.content').evaluate(el=>getComputedStyle(el).textDecorationLine),'none');
+        await clickTab(page,'analysis');assert.equal(await page.locator('#analysis-total').textContent(),'25 分鐘');
         assert.equal(await page.locator('#analysis-hero-note').count(),0);
         assert.ok(parseFloat(await page.locator('#analysis-finish-time').evaluate(el=>getComputedStyle(el).fontSize))>=30);
         assert.ok(parseFloat(await page.locator('#analysis-finish-date').evaluate(el=>getComputedStyle(el).fontSize))>=14);
         assert.doesNotMatch(await page.locator('#analysis-content').textContent(),/不計休息|假設連續完成/);
         await image(page,'fictional-analysis-light.png');
-        await clickTab(page,'reminders');await breadcrumb(page,'提醒','2 項');assert.equal(await reminders.count(),2);
+        await clickTab(page,'reminders');assert.equal(await reminders.count(),2);
         await reminders.first().locator('.hw-checkbox').check();
         assert.equal(await reminders.first().locator('.completion-badge').isVisible(),true);
         const saved=await stored(page);assert.equal(Object.keys(saved.completedHomeworkMap).length,2);
         assert.ok(Object.keys(saved.completedHomeworkMap).some(id=>id.startsWith('reminder:')));
-        await clickTab(page,'homework');await mcedHomework.locator('.hw-checkbox').uncheck();
+        await clickTab(page,'homework');await hw.first().locator('.hw-checkbox').uncheck();
 
         await page.locator('#profile-accordion > summary').click();
         await page.locator('#profile-math-glass-trigger').click();
-        await pauseSubjectMenu(page);await page.locator('#better-sms-subject-options [data-index="1"]').click();await waitSaved(page,{mathGroup:'Gp1'});
+        await page.locator('#better-sms-subject-options [data-index="1"]').click();await waitSaved(page,{mathGroup:'Gp1'});
         await page.locator('#profile-accordion > summary').click();
         assert.equal(await hw.count(),2);assert.equal(await reminders.count(),2);
-        await selectFilter(page,'TODAY');await breadcrumb(page,'功課','1 項');assert.equal(await hw.count(),1);assert.match(await hw.textContent(),/MCED/);
+        await selectFilter(page,'TODAY');assert.equal(await hw.count(),1);assert.match(await hw.textContent(),/MCED/);
         assert.equal(await reminders.count(),1);assert.match(await reminders.textContent(),/MCED/);
-        await clickTab(page,'analysis');await breadcrumb(page,'時間分析','1 項');assert.equal(await page.locator('#analysis-total').textContent(),'15 分鐘');
+        await clickTab(page,'analysis');assert.equal(await page.locator('#analysis-total').textContent(),'15 分鐘');
         await selectFilter(page,'ALL');assert.equal(await hw.count(),2);assert.equal(await reminders.count(),2);
-        await clickTab(page,'calendar');await page.locator('.calendar-warning-trigger').waitFor();await breadcrumb(page,'月曆・留堂','0 項');
+        await clickTab(page,'calendar');await page.locator('.calendar-warning-trigger').waitFor();
         assert.equal(await page.locator('#calendar-warning-details').isHidden(),true);
         await page.locator('.calendar-warning-trigger').focus();await page.locator('#calendar-warning-details').waitFor({state:'visible'});
         assert.match(await page.locator('#calendar-warning-details').textContent(),/未經真實樣本驗證/);
         assert.equal(new URL(await page.locator('#calendar-warning-details a').getAttribute('href')).searchParams.get('month'),'2026-10');
         await page.keyboard.press('Escape');await page.locator('#calendar-warning-details').waitFor({state:'hidden'});
         app.incomplete(true);await page.locator('#calendar-next').click();
-        await page.locator('.calendar-data-incomplete').waitFor({state:'visible'});await breadcrumb(page,'月曆・留堂','--');
+        await page.locator('.calendar-data-incomplete').waitFor({state:'visible'});
         assert.match(await page.locator('.calendar-data-incomplete').textContent(),/可能不完整/);
         assert.equal(new URL(await page.locator('.calendar-data-incomplete a').getAttribute('href')).searchParams.get('month'),'2026-11');
-        await page.locator('#calendar-quiz').click();await page.locator('.calendar-agenda').waitFor();await breadcrumb(page,'月曆・小測','2 項');
+        await page.locator('#calendar-quiz').click();await page.locator('.calendar-agenda').waitFor();
         assert.match(await page.locator('.calendar-agenda').textContent(),/虛構 MCED 小測/);
         assert.match(await page.locator('.calendar-agenda').textContent(),/虛構 IAE 小測/);
         assert.equal(await page.locator('#calendar-month').inputValue(),'2026-11');
@@ -251,5 +237,5 @@ async function tiny() {
         assert.deepEqual(app.errors,[]);console.log('PASS: 240×240 compact toolbar, date panel and keyboard-accessible motion selector');
     } finally {await context.close();}
 }
-(async()=>{try{await main();await tiny();console.log('ALL REFINEMENT CHROMIUM CHECKS PASSED');}
+(async()=>{try{await main();await tiny();console.log('ALL 1.16.1 REFINEMENT CHROMIUM CHECKS PASSED');}
     finally{fs.rmSync(scratch,{recursive:true,force:true});}})().catch(error=>{console.error('REFINEMENT CHECK FAILED:',error.stack||error.message);process.exitCode=1;});

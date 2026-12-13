@@ -1004,7 +1004,7 @@ test('Liquid Glass setting produces its own preview and leaves menu and speed co
     assert.equal(preview.element.id,'motion-preview-card');
     assert.equal(preview.frames.length,3);
     assert.equal(preview.timing.duration,320);
-    assert.match(d.querySelector('#motion-status').textContent,/液態玻璃/);
+    assert.match(d.querySelector('#motion-status').textContent,/Liquid Glass/);
     assert.equal(d.querySelector('#motion-speed').disabled,false);
     assert.ok(d.querySelector('#profile-accordion'));
     assert.deepEqual(app.errors,[]);
@@ -1115,29 +1115,24 @@ function fictionalRow(date,subject,content,minutes='10 分鐘') {
     return `<tr><td>${date}</td><td>1</td><td>${subject}</td><td>${content}</td><td>${minutes}</td><td>示例老師</td></tr>`;
 }
 
-test('completed homework sorts last while reminder order, badges and stored ticks remain intact', async t => {
+test('completed homework and reminder badges toggle without sorting, strikethrough, or losing stored ticks', async t => {
     const app=makePopup({store:{savedState:sampleProfile}});t.after(()=>app.dom.window.close());
     const {doc,store,window:w}=app;
     await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
     const hw=doc.querySelector('#hw-list .hw-card'),rem=doc.querySelector('#reminder-list .hw-card');
-    const subjects=id=>[...doc.querySelectorAll(`#${id} .subject`)].map(x=>x.textContent);
-    const before=subjects('hw-list'), reminderBefore=subjects('reminder-list');
+    const before=[...doc.querySelectorAll('#hw-list .subject')].map(x=>x.textContent);
     assert.equal(hw.querySelector('.completion-badge').hidden,true);
     hw.querySelector('.hw-checkbox').click();rem.querySelector('.hw-checkbox').click();
     assert.equal(hw.classList.contains('completed'),true);assert.equal(rem.classList.contains('completed'),true);
     assert.equal(hw.querySelector('.completion-badge').hidden,false);assert.equal(rem.querySelector('.completion-badge').hidden,false);
     assert.match(hw.querySelector('.completion-badge').textContent,/已完成/);
-    assert.deepEqual(subjects('hw-list'),[...before.slice(1),before[0]]);
-    assert.deepEqual(subjects('reminder-list'),reminderBefore);
     await waitFor(()=>Object.keys(store.completedHomeworkMap||{}).length===2);
     assert.equal(Object.keys(store.completedHomeworkMap).filter(id=>id.startsWith('reminder:')).length,1);
     change(w,doc.querySelector('#profile-x1'),'ECON');change(w,doc.querySelector('#profile-x1'),'PHY');
-    assert.deepEqual(subjects('hw-list'),[...before.slice(1),before[0]]);
-    const completed=doc.querySelector('#hw-list .hw-card.completed');
-    assert.equal(completed.querySelector('.hw-checkbox').checked,true);
+    assert.deepEqual([...doc.querySelectorAll('#hw-list .subject')].map(x=>x.textContent),before);
+    assert.equal(doc.querySelector('#hw-list .hw-card .hw-checkbox').checked,true);
     assert.equal(doc.querySelector('#reminder-list .hw-card .hw-checkbox').checked,true);
-    completed.querySelector('.hw-checkbox').click();
-    assert.deepEqual(subjects('hw-list'),before);
+    doc.querySelector('#hw-list .hw-card .hw-checkbox').click();
     assert.equal(doc.querySelector('#hw-list .completion-badge').hidden,true);
     await waitFor(()=>Object.keys(store.completedHomeworkMap).length===1);
     assert.ok(Object.keys(store.completedHomeworkMap)[0].startsWith('reminder:'));
@@ -1276,7 +1271,7 @@ test('glass motion dropdown keeps native values, keyboard selection, preview, sp
     trigger.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));
     trigger.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
     await waitFor(()=>store.savedState.motionStyle==='glass');
-    assert.equal(select.value,'glass');assert.match(trigger.textContent,/液態玻璃/);assert.equal(doc.querySelector('#settings-panel').hidden,false);
+    assert.equal(select.value,'glass');assert.match(trigger.textContent,/Liquid Glass/);assert.equal(doc.querySelector('#settings-panel').hidden,false);
     assert.equal(store.savedState.motionSpeed,'slow');assert.equal(store.savedState.futureFlag,'fictional');
     trigger.click();doc.querySelector('#better-sms-subject-options [data-index="3"]').click();
     await waitFor(()=>store.savedState.motionStyle==='off');assert.equal(doc.querySelector('#motion-speed').disabled,true);
@@ -1303,225 +1298,12 @@ test('date toolbar closes on an outside pointer or Escape and does not cover the
 test('status and detention details remain readable if compact popover enhancement is unavailable', async t=>{
     const app=makePopup({failCompactPopover:true,now:new Date(2026,11,10,12)});t.after(()=>app.dom.window.close());
     const d=app.doc;await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(d.querySelector('#brand-title-group').classList.contains('is-fallback'),true);
-    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.18.1');
-    assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,false);
-    assert.equal(d.querySelector('#sync-info-button').getAttribute('aria-describedby'),'sync-details');
+    assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,true);
     assert.equal(d.querySelector('#sync-info-anchor').classList.contains('is-fallback'),true);
     d.querySelector('#tab-calendar').click();await waitFor(()=>d.querySelector('.calendar-warning-details'));
     assert.equal(d.querySelector('.calendar-warning-trigger').hidden,true);
     assert.equal(d.querySelector('.calendar-det-warning').classList.contains('is-fallback'),true);
     assert.match(d.querySelector('.calendar-warning-details').textContent,/未經真實樣本驗證/);
     assert.equal(new URL(d.querySelector('.calendar-warning-details a').href).searchParams.get('month'),'2026-12');
-    assert.deepEqual(app.errors,[]);
-});
-
-test('version is a real immediate hover/focus popover, with click and Escape, not a native title or easter egg', async t=>{
-    const app=makePopup();t.after(()=>app.dom.window.close());
-    const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    const title=doc.querySelector('#brand-title'),anchor=doc.querySelector('#brand-title-group'),tip=doc.querySelector('#brand-version-info');
-    assert.equal(title.textContent,'Better.SMS');assert.equal(title.getAttribute('title'),null);
-    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.18.1');assert.equal(tip.textContent,'BetterSMS 1.18.1');
-    assert.equal(tip.hidden,true);anchor.dispatchEvent(new w.Event('pointerenter'));assert.equal(tip.hidden,false);
-    anchor.dispatchEvent(new w.Event('pointerleave'));assert.equal(tip.hidden,true);
-    title.focus();assert.equal(tip.hidden,false);assert.equal(title.getAttribute('aria-expanded'),'true');
-    title.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));assert.equal(tip.hidden,true);
-    for(let n=0;n<12;n++)title.click();
-    assert.equal(title.textContent,'Better.SMS');assert.equal(doc.querySelector('.author'),null);assert.deepEqual(app.errors,[]);
-});
-
-test('homework stable partition applies to stored completion and immediate changes without moving reminders', async t=>{
-    const date='02/11/2026';
-    const rows=[fictionalRow(date,'MCED','A'),fictionalRow(date,'IAE','B'),
-        fictionalRow(date,'STEAM','C'),fictionalRow(date,'English','D')];
-    const reminders=[fictionalRow(date,'MCED','R1'),fictionalRow(date,'IAE','R2')];
-    const completed={[`${date}_IAE_B_示例老師`]:true,[`${date}_English_D_示例老師`]:true};
-    const app=makePopup({html:fictionalTables(rows,reminders),now:'2026-11-02T12:00:00',
-        store:{savedState:{motionStyle:'off',viewMode:'stacked'},completedHomeworkMap:completed}});
-    t.after(()=>app.dom.window.close());const {doc,store}=app;
-    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    const contents=id=>[...doc.querySelectorAll(`#${id} .content`)].map(el=>el.textContent);
-    const find=value=>[...doc.querySelectorAll('#hw-list .hw-card')].find(el=>el.querySelector('.content').textContent===value);
-    assert.deepEqual(contents('hw-list'),['A','C','B','D']);
-    assert.deepEqual(contents('reminder-list'),['R1','R2']);
-    const c=find('C'), checkbox=c.querySelector('.hw-checkbox');checkbox.focus();doc.body.scrollTop=31;
-    checkbox.click();assert.equal(doc.activeElement,checkbox);assert.equal(doc.body.scrollTop,31);
-    assert.equal(find('C'),c,'reordering keeps the same live card and checkbox');
-    assert.deepEqual(contents('hw-list'),['A','B','C','D']);
-    assert.match(doc.querySelector('#homework-sort-status').textContent,/列表後方/);
-    find('B').querySelector('.hw-checkbox').click();
-    find('D').querySelector('.hw-checkbox').click();
-    assert.deepEqual(contents('hw-list'),['A','B','D','C']);
-    assert.match(doc.querySelector('#homework-sort-status').textContent,/未完成/);
-    const firstReminder=doc.querySelector('#reminder-list .hw-checkbox');firstReminder.click();
-    assert.deepEqual(contents('reminder-list'),['R1','R2']);
-    await waitFor(()=>store.completedHomeworkMap?.[`${date}_STEAM_C_示例老師`]===true &&
-        !store.completedHomeworkMap?.[`${date}_IAE_B_示例老師`] && !store.completedHomeworkMap?.[`${date}_English_D_示例老師`]);
-    assert.deepEqual(app.errors,[]);
-});
-
-test('low performance mode persists, leaves selected motion and other saved data unchanged, and can be reversed', async t=>{
-    const completion={'fictional-existing':true};
-    const app=makePopup({store:{savedState:{motionStyle:'glass',motionSpeed:'slow',futureFlag:'fictional-kept'},completedHomeworkMap:completion}});
-    t.after(()=>app.dom.window.close());const {doc,store,window:w}=app;
-    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(doc.querySelector('#low-performance').checked,false);
-    assert.equal(doc.documentElement.dataset.lowPerformance,'false');
-    let animations=0;w.Element.prototype.animate=function(){animations++;return{id:'',cancel(){}};};
-    doc.querySelector('#low-performance').click();
-    assert.equal(doc.documentElement.dataset.lowPerformance,'true');
-    assert.equal(w.BetterSMSMotion.reducedMotion(),true);
-    assert.equal(w.BetterSMSMotion.play(doc.querySelector('#motion-preview-card'),{style:'glass'}).played,false);
-    assert.equal(w.BetterSMSMotion.playUI(doc.querySelector('#analysis-content')).played,false);
-    assert.equal(animations,0);
-    assert.match(doc.querySelector('#motion-status').textContent,/低性能模式已開啟/);
-    assert.equal(doc.querySelector('#motion-style').value,'glass');assert.equal(doc.querySelector('#motion-speed').value,'0');
-    await waitFor(()=>store.savedState.lowPerformance===true);
-    assert.equal(store.savedState.motionStyle,'glass');assert.equal(store.savedState.motionSpeed,'slow');
-    assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(store.completedHomeworkMap,completion);
-    const reopened=makePopup({store:clone(store)});t.after(()=>reopened.dom.window.close());
-    await waitFor(()=>reopened.doc.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(reopened.doc.querySelector('#low-performance').checked,true);
-    assert.equal(reopened.doc.documentElement.dataset.lowPerformance,'true');
-    assert.equal(reopened.doc.querySelector('#motion-style').value,'glass');
-    reopened.doc.querySelector('#low-performance').click();
-    await waitFor(()=>reopened.store.savedState.lowPerformance===false);
-    assert.equal(reopened.window.BetterSMSMotion.reducedMotion(),false);
-    assert.equal(reopened.store.savedState.motionStyle,'glass');assert.equal(reopened.store.savedState.motionSpeed,'slow');
-    assert.deepEqual(reopened.store.completedHomeworkMap,completion);
-    assert.deepEqual(app.errors,[]);assert.deepEqual(reopened.errors,[]);
-});
-
-test('breadcrumb follows each page, pending homework, date filters and combined layout', async t=>{
-    const date='02/11/2026', next='03/11/2026';
-    const hw=[fictionalRow(date,'MCED','Fictional A'),fictionalRow(date,'IAE','Fictional B'),fictionalRow(next,'STEAM','Fictional C')];
-    const reminders=[fictionalRow(date,'MCED','Reminder A'),fictionalRow(next,'IAE','Reminder B')];
-    const done={[`${date}_IAE_Fictional B_示例老師`]:true};
-    const app=makePopup({html:fictionalTables(hw,reminders),now:new Date(2026,10,2,10),
-        store:{savedState:{fromDate:'2026-11-01',dateFilter:'ALL'},completedHomeworkMap:done}});
-    t.after(()=>app.dom.window.close());const {doc,window:w}=app;
-    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    const header=doc.querySelector('.header');
-    assert.ok(header.contains(doc.querySelector('#sync-info-button')));
-    assert.ok(header.contains(doc.querySelector('#refresh')));
-    assert.ok(doc.querySelector('.header-main').compareDocumentPosition(doc.querySelector('.sync-actions')) & w.Node.DOCUMENT_POSITION_FOLLOWING);
-    const page=()=>doc.querySelector('#breadcrumb-page').textContent, count=()=>doc.querySelector('#total-count').textContent;
-    assert.equal(page(),'功課');assert.equal(count(),'3 項');
-    doc.querySelector('#tab-reminders').click();assert.equal(page(),'提醒');assert.equal(count(),'2 項');
-    doc.querySelector('#tab-analysis').click();assert.equal(page(),'時間分析');assert.equal(count(),'2 項');
-    assert.match(doc.querySelector('#total-count').getAttribute('aria-label'),/未完成.*2/);
-    doc.querySelector('#tab-homework').click();
-    [...doc.querySelectorAll('#hw-list .hw-card')].find(el=>el.textContent.includes('Fictional A')).querySelector('.hw-checkbox').click();
-    doc.querySelector('#tab-analysis').click();assert.equal(count(),'1 項');
-    doc.querySelector('#date-accordion .date-btn[data-date-filter="TODAY"]').click();
-    assert.equal(page(),'時間分析');assert.equal(count(),'0 項');
-    doc.querySelector('#tab-reminders').click();assert.equal(page(),'提醒');assert.equal(count(),'1 項');
-    const stacked=doc.querySelector('input[name="view-mode"][value="stacked"]');
-    stacked.checked=true;stacked.dispatchEvent(new w.Event('change',{bubbles:true}));doc.querySelector('#tab-homework').click();
-    assert.equal(page(),'功課＋提醒');assert.equal(count(),'3 項');
-    assert.deepEqual(app.errors,[]);
-});
-
-test('calendar breadcrumb uses the visible monthly kind and count, with unknown for missing or incomplete data', async t=>{
-    let release;
-    const event='<div class="student-detention-event"><span class="status-scheduled">Fictional detention</span></div>';
-    const app=makePopup({now:new Date(2026,10,2,10),fetchOverride:async url=>{
-        const p=new URL(url),month=p.searchParams.get('month');
-        if(p.pathname.endsWith('detention-calendar.php')) {
-            if(month==='2026-11') await new Promise(resolve=>{release=resolve;});
-            const stated=month==='2026-12'?2:1;
-            const body=calendarFixtures.detention(month,{statedTotal:stated,cells:{2:event}});
-            return {ok:true,status:200,url,text:async()=>body};
-        }
-        if(p.pathname.endsWith('exam-calendar.php')) {
-            const body=calendarFixtures.quiz(month,{events:[
-                {day:2,subject:'MCED',title:'Fictional one',category:'Quiz · Core',author:'Added by fictional'},
-                {day:3,subject:'IAE',title:'Fictional two',category:'Quiz · Core',author:'Added by fictional'},
-                {day:4,subject:'Physics',title:'Fictional three',category:'Quiz · X3',author:'Added by fictional'}]});
-            return {ok:true,status:200,url,text:async()=>body};
-        }
-    }});t.after(()=>app.dom.window.close());const {doc,window:w}=app;
-    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    const page=()=>doc.querySelector('#breadcrumb-page').textContent, count=()=>doc.querySelector('#total-count').textContent;
-    doc.querySelector('#tab-calendar').click();
-    assert.equal(page(),'月曆・留堂');assert.equal(count(),'--');assert.equal(doc.querySelector('#total-count').dataset.known,'false');
-    await waitFor(()=>release);release();await waitFor(()=>count()==='1 項');
-    assert.equal(doc.querySelector('#total-count').dataset.known,'true');
-    doc.querySelector('#calendar-next').click();assert.equal(count(),'--');
-    await waitFor(()=>doc.querySelector('.calendar-data-incomplete'));assert.equal(count(),'--');
-    assert.match(doc.querySelector('#total-count').getAttribute('aria-label'),/不完整/);
-    doc.querySelector('#calendar-quiz').click();assert.equal(page(),'月曆・小測');assert.equal(count(),'--');
-    await waitFor(()=>doc.querySelector('.calendar-agenda') && count()==='3 項');
-    change(w,doc.querySelector('#profile-x3'),'ICT');assert.equal(count(),'2 項');
-    assert.equal(doc.querySelectorAll('.calendar-agenda-item').length,2);
-    assert.deepEqual(app.errors,[]);
-});
-
-test('calendar breadcrumb handles cache, failed refresh and late replies without reporting a false zero', async t=>{
-    let delayDecember=true, releaseDecember, failNovember=false;
-    const one='<div class="student-detention-event"><span class="status-scheduled">Fictional detention</span></div>';
-    const app=makePopup({now:new Date(2026,10,2,10),fetchOverride:async url=>{
-        const p=new URL(url);if(!p.pathname.endsWith('detention-calendar.php'))return;
-        const month=p.searchParams.get('month');
-        if(month==='2026-12' && delayDecember)await new Promise(resolve=>{releaseDecember=resolve;});
-        if(month==='2026-12' || failNovember)return {ok:false,status:503,url,text:async()=>''};
-        return {ok:true,status:200,url,text:async()=>calendarFixtures.detention(month,{statedTotal:1,cells:{2:one}})};
-    }});t.after(()=>app.dom.window.close());const {doc}=app;
-    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    const count=()=>doc.querySelector('#total-count').textContent;
-    doc.querySelector('#tab-calendar').click();assert.equal(count(),'--');await waitFor(()=>count()==='1 項');
-    doc.querySelector('#calendar-next').click();assert.equal(count(),'--');await waitFor(()=>releaseDecember);
-    doc.querySelector('#calendar-previous').click();assert.equal(count(),'1 項');
-    releaseDecember();await new Promise(resolve=>setTimeout(resolve,30));
-    assert.equal(doc.querySelector('#calendar-month').value,'2026-11');assert.equal(count(),'1 項');
-    delayDecember=false;doc.querySelector('#calendar-next').click();assert.equal(count(),'--');
-    await waitFor(()=>doc.querySelector('#calendar-status').classList.contains('is-error'));assert.equal(count(),'--');
-    doc.querySelector('#calendar-previous').click();assert.equal(count(),'1 項');
-    failNovember=true;doc.querySelector('#calendar-refresh').click();
-    await waitFor(()=>doc.querySelector('#calendar-status').classList.contains('is-error'));
-    assert.equal(count(),'1 項');assert.match(doc.querySelector('#calendar-status').textContent,/保留本次上一次資料/);
-    assert.deepEqual(app.errors,[]);
-});
-
-test('homework reordering animates the live selected and displaced cards, respects motion settings and never moves reminders', async t=>{
-    const date='02/11/2026';
-    const rows=[fictionalRow(date,'MCED','A'),fictionalRow(date,'IAE','B'),fictionalRow(date,'STEAM','C'),fictionalRow(date,'English','D')];
-    const reminders=[fictionalRow(date,'MCED','R1'),fictionalRow(date,'IAE','R2')];
-    const app=makePopup({html:fictionalTables(rows,reminders),now:'2026-11-02T12:00:00',
-        store:{savedState:{motionStyle:'glass',motionSpeed:'slow'},completedHomeworkMap:{[`${date}_IAE_B_示例老師`]:true}}});
-    t.after(()=>app.dom.window.close());const {doc,window:w}=app;
-    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    const originalRect=w.HTMLElement.prototype.getBoundingClientRect;
-    w.HTMLElement.prototype.getBoundingClientRect=function(){
-        if(this.classList.contains('hw-card')&&this.parentElement?.id==='hw-list'){
-            const i=[...this.parentElement.children].indexOf(this), top=70+i*80;
-            return {left:10,top,right:310,bottom:top+70,width:300,height:70};
-        }
-        return originalRect.call(this);
-    };
-    const calls=[];
-    w.Element.prototype.getAnimations=function(){return calls.filter(x=>x.target===this&&!x.canceled);};
-    doc.getAnimations=()=>calls.filter(x=>!x.canceled);
-    w.Element.prototype.animate=function(frames,timing){
-        const a={id:'',target:this,frames,timing,canceled:false,effect:{target:this},
-            cancel(){this.canceled=true;},addEventListener(){}};
-        calls.push(a);return a;
-    };
-    const order=()=>[...doc.querySelectorAll('#hw-list .content')].map(x=>x.textContent);
-    const find=name=>[...doc.querySelectorAll('#hw-list .hw-card')].find(x=>x.querySelector('.content').textContent===name);
-    assert.deepEqual(order(),['A','C','D','B']);
-    const card=find('C'),checkbox=card.querySelector('input');checkbox.focus();doc.body.scrollTop=23;checkbox.click();
-    assert.deepEqual(order(),['A','D','B','C']);assert.equal(find('C'),card);assert.equal(doc.activeElement,checkbox);assert.equal(doc.body.scrollTop,23);
-    const moved=calls.filter(x=>x.id==='better-sms-ui-homework-reorder');
-    assert.ok(moved.some(x=>x.target===card));assert.ok(moved.some(x=>x.target!==card));
-    assert.ok(moved.every(x=>x.timing.duration===520&&x.frames[0].transform!==x.frames[1].transform));
-    checkbox.click();assert.deepEqual(order(),['A','C','D','B']);assert.ok(moved.some(x=>x.canceled));
-    assert.ok([...doc.querySelectorAll('#hw-list .hw-card')].every(el=>el.getAnimations().filter(a=>a.id==='better-sms-ui-homework-reorder').length<=1));
-    const count=()=>calls.filter(x=>x.id==='better-sms-ui-homework-reorder').length;
-    let before=count();doc.querySelector('#reminder-list .hw-checkbox').click();assert.equal(count(),before);
-    assert.deepEqual([...doc.querySelectorAll('#reminder-list .content')].map(x=>x.textContent),['R1','R2']);
-    change(w,doc.querySelector('#motion-style'),'off');before=count();checkbox.click();assert.equal(count(),before);
-    change(w,doc.querySelector('#motion-style'),'glass');doc.querySelector('#low-performance').click();before=count();checkbox.click();assert.equal(count(),before);
-    doc.querySelector('#low-performance').click();w.matchMedia=()=>({matches:true});before=count();checkbox.click();assert.equal(count(),before);
     assert.deepEqual(app.errors,[]);
 });

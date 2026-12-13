@@ -35,9 +35,10 @@
       position: sticky;
       /* Compensate for the negative top margin inside the padded scroll body. */
       top: -14px;
-      /* Keep both the title row and the sync controls above scrolling content. */
-      z-index: 7;
-      display: block;
+      z-index: 4;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
       margin: -14px -14px 8px;
       padding: 14px 14px 9px;
       background: #f8fafc;
@@ -45,52 +46,9 @@
       box-shadow: 0 2px 8px rgba(15, 23, 42, .05);
     }
 
-    .header-main { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; min-width:0; }
-    .header-title-group { position:relative; z-index:7; flex:none; }
-    #brand-title {
-      display:block; margin:0; padding:0; border:0; border-radius:4px; color:inherit;
-      background:transparent; font:inherit; font-weight:inherit; line-height:inherit; cursor:help;
-    }
-    #brand-title:focus-visible { outline:2px solid #0b82bd; outline-offset:4px; }
-    /* An extra line in the title group, not a floating panel. The next header
-       row remains in normal flow and moves down while the line is visible. */
-    .brand-version-info {
-      position:static; width:auto; max-width:calc(100vw - 28px); margin-top:3px;
-      padding:0; border:0; border-radius:0; color:#527c92; background:transparent;
-      box-shadow:none; font-size:10px; font-weight:700; line-height:1.3; pointer-events:none;
-    }
-    .brand-version-info[hidden] { display:none; }
-    .header-title-group.is-fallback .brand-version-info { display:none; }
-    .header-title-group.is-fallback:hover .brand-version-info,
-    .header-title-group.is-fallback:has(#brand-title:focus-visible) .brand-version-info { display:block; }
-    .header-breadcrumb {
-      display:inline-flex; flex:none; align-items:center; gap:6px; min-width:0;
-      padding:4px 4px 4px 10px; border:1px solid #dcebf2; border-radius:999px;
-      color:#648197; background:rgba(255,255,255,.82); box-shadow:0 2px 7px rgba(23,89,125,.045);
-      font-size:11px; font-weight:600; line-height:1.2; white-space:nowrap;
-    }
-    .header-breadcrumb .breadcrumb-brand { color:#7893a4; }
-    .header-breadcrumb .breadcrumb-separator { color:#b2c6d2; font-weight:400; }
-    .header-breadcrumb .breadcrumb-page { color:#315f78; }
-    .header-breadcrumb .badge { min-width:38px; padding:4px 7px; text-align:center; font-size:10px; }
-    .header-breadcrumb .badge[data-known="false"] { background:#7c9bad; }
-    html[data-theme="dark"] #brand-title { color:#f1f7fc; }
-    html[data-theme="dark"] .brand-version-info { color:#a7cde0; background:transparent; box-shadow:none; }
-    html[data-theme="dark"] .header-breadcrumb { color:#acc6d5; border-color:#385a70; background:#1d3548; box-shadow:none; }
-    html[data-theme="dark"] .header-breadcrumb .breadcrumb-brand { color:#adc6d5; }
-    html[data-theme="dark"] .header-breadcrumb .breadcrumb-separator { color:#6c8a9a; }
-    html[data-theme="dark"] .header-breadcrumb .breadcrumb-page { color:#d6effc; }
-    @media (max-width:360px) {
-      .header-main { flex-wrap:wrap; gap:6px; }
-      .header-breadcrumb { margin-left:auto; }
-    }
-    @media (forced-colors:active) {
-      .header-breadcrumb,.header-breadcrumb .badge {
-        color:CanvasText !important; background:Canvas !important; border:1px solid CanvasText !important; box-shadow:none;
-      }
-      .brand-version-info { color:CanvasText !important; background:transparent !important; border:0 !important; box-shadow:none; }
-      .header-breadcrumb .breadcrumb-brand,.header-breadcrumb .breadcrumb-separator,
-      .header-breadcrumb .breadcrumb-page { color:CanvasText !important; }
+    .header-title-group {
+      display: flex;
+      flex-direction: column;
     }
 
     h2 {
@@ -98,6 +56,13 @@
       font-size: 18px;
       color: #0f172a;
       line-height: 1.2;
+    }
+
+    .author {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 2px;
+      font-weight: 500;
     }
 
     .badge {
@@ -456,17 +421,9 @@
     .settings-button:hover { background: #0369a1; }
     .settings-panel {
       position: fixed; z-index: 6; right: 14px; bottom: 65px; width: min(340px, calc(100vw - 28px));
-      max-height: max(100px, calc(100vh - var(--sticky-header-height,100px) - 73px)); overflow: auto; padding: 13px;
+      max-height: max(100px, calc(100vh - 145px)); overflow: auto; padding: 13px;
       border: 1px solid #cbd5e1; border-radius: 10px; background: #fff;
       box-shadow: 0 10px 30px rgba(15,23,42,.18); font-size: 12px;
-    }
-    /* A short screen must still keep the pinned sync row visible while the
-       settings panel is open. The panel itself remains scrollable. */
-    @media (max-height:330px) {
-      /* On very short screens the floating button otherwise covers the last
-         tab. Place it in the unused right end of the pinned sync row. */
-      .settings-button { z-index:8; top:calc(var(--sticky-header-height,120px) - 40px); right:14px; bottom:auto; width:32px; height:32px; }
-      .settings-panel { bottom:8px; max-height:max(60px, calc(100vh - var(--sticky-header-height,120px) - 16px)); }
     }
     .settings-header {
       position: sticky; top: -13px; z-index: 2; display: flex; align-items: center; justify-content: space-between;
@@ -562,7 +519,7 @@
       body { padding: 16px 18px 76px; }
       .header { top: -16px; margin: -16px -18px 8px; padding: 16px 18px 10px; }
       h2 { font-size: 20px; }
-      .status-bar, .sync-actions, .profile-tag, .date-current { font-size: 12px; }
+      .author, .status-bar, .sync-actions, .profile-tag, .date-current { font-size: 12px; }
       .date-summary, .profile-summary, .list-tab, .small-button, .analysis-title { font-size: 13px; }
       .date-filter-group { grid-template-columns: repeat(6, minmax(0, 1fr)); }
       .date-btn { min-width: 0; min-height: 34px; font-size: 12px; }
@@ -788,7 +745,6 @@
     .motion-settings-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:9px; }
     .motion-settings-grid label { display:flex; flex-direction:column; gap:5px; color:#64748b; font-size:11px; font-weight:600; }
     .motion-settings-grid select { width:100%; min-width:0; min-height:32px; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; color:#334155; font:inherit; cursor:pointer; }
-    .low-performance-choice { margin-bottom:10px; }
     .motion-speed-control { min-width:0; }
     .motion-speed-control label { flex-direction:row; justify-content:space-between; }
     .motion-speed-control label span { color:#0369a1; }
@@ -910,18 +866,14 @@
 </head>
 <body>
   <div class="header">
-    <div class="header-main">
-      <div id="brand-title-group" class="header-title-group">
-        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.18.1" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
-        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.18.1</div>
-      </div>
-      <nav id="header-breadcrumb" class="header-breadcrumb" aria-label="目前頁面">
-        <span class="breadcrumb-brand">BetterSMS</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
-        <span id="breadcrumb-page" class="breadcrumb-page">功課</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
-        <span id="total-count" class="badge" data-known="true">0 項</span>
-      </nav>
+    <div class="header-title-group">
+      <h2 id="brand-title" tabindex="0">Better.SMS</h2>
+      <div class="author">BetterSMS_1.16.1</div>
     </div>
-    <div class="status-bar sync-actions">
+    <span id="total-count" class="badge">0 項</span>
+  </div>
+
+  <div class="status-bar sync-actions">
     <div id="sync-info-anchor" class="sync-info-anchor">
       <button id="sync-info-button" class="sync-info-button" type="button" aria-controls="sync-details" aria-expanded="true">
         <span id="sync-status" class="sync-badge pending" role="status" aria-live="polite">等待 SMS 頁面</span>
@@ -935,8 +887,7 @@
         <a id="open-sms" href="https://sms.twghlkss.edu.hk/student/records.php?feature=homework" target="_blank" rel="noopener noreferrer">開啟 SMS ↗</a>
       </div>
     </div>
-      <button id="refresh" class="small-button sync-refresh" type="button" title="重新整理 SMS 資料" aria-label="重新整理 SMS 資料"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.1 8A6.3 6.3 0 0 0 5.5 5.3L3.7 7.1M3.7 3.9v3.2h3.2M3.9 12a6.3 6.3 0 0 0 10.6 2.7l1.8-1.8m0 3.2v-3.2h-3.2"></path></svg><span>刷新</span></button>
-    </div>
+    <button id="refresh" class="small-button sync-refresh" type="button" title="重新整理 SMS 資料" aria-label="重新整理 SMS 資料"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.1 8A6.3 6.3 0 0 0 5.5 5.3L3.7 7.1M3.7 3.9v3.2h3.2M3.9 12a6.3 6.3 0 0 0 10.6 2.7l1.8-1.8m0 3.2v-3.2h-3.2"></path></svg><span>刷新</span></button>
   </div>
   <div id="sync-message" class="message" role="status" hidden></div>
 
@@ -1033,7 +984,6 @@
     <section id="homework-section" class="list-section" role="tabpanel" aria-labelledby="tab-homework">
       <div class="list-heading" id="homework-heading" hidden>功課 <span id="homework-section-count"></span></div>
       <div id="hw-list"><div class="empty">載入中…</div></div>
-      <span id="homework-sort-status" class="visually-hidden" role="status" aria-live="polite"></span>
     </section>
     <section id="reminders-section" class="list-section" role="tabpanel" aria-labelledby="tab-reminders" hidden>
       <div class="list-heading" id="reminders-heading" hidden>提醒 <span id="reminders-section-count"></span></div>
@@ -1103,15 +1053,11 @@
     <hr class="settings-divider">
     <fieldset class="motion-settings">
       <legend>動態效果</legend>
-      <label class="layout-choice low-performance-choice" for="low-performance">
-        <input id="low-performance" type="checkbox" aria-describedby="low-performance-help">
-        <span><strong>低性能模式</strong><small id="low-performance-help">暫停介面動態，保留玻璃外觀及原有設定。</small></span>
-      </label>
       <div class="motion-settings-grid">
         <div class="motion-style-control">
           <label for="motion-style">分頁效果</label>
           <select id="motion-style">
-            <option value="glass">液態玻璃</option>
+            <option value="glass">Liquid Glass</option>
             <option value="slide">左右滑動</option>
             <option value="fade">柔和淡入</option>
             <option value="off">關閉</option>
