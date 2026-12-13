@@ -58,6 +58,10 @@ npm test
 
 完整功能、使用限制及更新方法請參閱[使用指南](docs/guide.md)。
 
+### 介紹網站
+
+網站原始碼位於 [`website/`](website/)，可在專案根目錄以 `python3 -m http.server 8000 --directory website` 本機預覽。執行網站測試前，請先依上方步驟安裝開發依賴，再執行 `node --test ../website/tests/*.test.cjs`（位於 `extension` 資料夾時）。
+
 ---
 
 [MIT License](LICENSE) · [查看版本更新](https://github.com/ltfrtx/Better.SMS/releases)
