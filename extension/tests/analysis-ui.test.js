@@ -105,3 +105,16 @@ test('a refresh honors the target state when a disclosure is still closing', () 
     assert.equal(target.querySelector('details.analysis-day').open,false);
     dom.window.close();
 });
+
+test('prominent forecast has no removed explanatory sentence and the live clock still updates', () => {
+    const dom=app(),w=dom.window,target=w.document.querySelector('#analysis');
+    w.BetterSMSAnalysisUI.render(target,[{subject:'MCED',dateISO:'2026-10-30',time:'20 分鐘',content:'Fictional'}],
+        {dataAvailable:true,now:new w.Date(2026,9,29,23,50)});
+    assert.equal(target.querySelector('#analysis-finish-time').textContent,'00:10');
+    assert.match(target.querySelector('#analysis-finish-date').textContent,/30\/10\/2026/);
+    assert.equal(target.querySelector('#analysis-hero-note'),null);
+    assert.doesNotMatch(target.textContent,/假設連續完成|不計休息/);
+    w.BetterSMSAnalysisUI.updateClock(target,new w.Date(2026,9,29,23,55));
+    assert.equal(target.querySelector('#analysis-finish-time').textContent,'00:15');
+    dom.window.close();
+});

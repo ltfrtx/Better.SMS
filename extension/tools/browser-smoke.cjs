@@ -14,12 +14,13 @@ const source = path.resolve(process.env.BETTERSMS_EXTENSION || path.join(__dirna
 const manifest = JSON.parse(fs.readFileSync(path.join(source,'manifest.json'),'utf8'));
 const version = manifest.version, versionName = manifest.version_name || version;
 const fixture = fs.readFileSync(path.join(source,'tests/fixtures/sms-synthetic.html'),'utf8');
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1160-smoke-'));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1161-smoke-'));
 const screens = process.env.BETTERSMS_SCREENSHOT_DIR || '';
 const oldExtensions = (process.env.BETTERSMS_OLD_EXTENSIONS || '').split(path.delimiter).filter(Boolean);
 const fixedDate = '2026-10-29';
 const fictionalTeacher = '示例老師', fictionalName = '虛構閱讀練習';
 const completedId = `29/10/2026_English_${fictionalName}_${fictionalTeacher}`;
+const completedReminderId = `reminder:29/10/2026_English_虛構提示_${fictionalTeacher}`;
 const initial = {dateFilter:'ALL',fromDate:fixedDate,mathGroup:'ALL',x1:'ALL',x2:'ALL',x3:'ALL',
     viewMode:'tabs',activeTab:'homework',theme:'light',motionStyle:'glass',motionSpeed:'normal',futureFlag:'fictional-kept'};
 let contextNumber=0;
@@ -86,8 +87,18 @@ async function waitSaved(page, fields) {
     await page.waitForFunction(expected=>new Promise(resolve=>chrome.storage.local.get('savedState',data=>resolve(
         Object.entries(expected).every(([key,value])=>data.savedState && data.savedState[key]===value)))),fields,{timeout:10000});
 }
+async function selectMotionStyle(page,style) {
+    const trigger=page.locator('#motion-style-glass-trigger');
+    if (await trigger.isVisible()) {
+        await trigger.click();
+        const index=['glass','slide','fade','off'].indexOf(style);
+        assert.ok(index>=0, `Unknown motion style ${style}`);
+        await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
+        await page.locator('#better-sms-subject-picker').waitFor({state:'hidden'});
+    } else await page.locator('#motion-style').selectOption(style);
+}
 async function chooseStyle(page,style,speed='normal') {
-    await settings(page); await page.locator('#motion-style').selectOption(style);
+    await settings(page); await selectMotionStyle(page,style);
     await page.locator('#motion-speed').evaluate((el,position)=>{el.value=position;el.dispatchEvent(new Event('input',{bubbles:true}));},
         {slow:'0',normal:'1',fast:'2'}[speed]);
     await waitSaved(page,{motionStyle:style,motionSpeed:speed}); await closeSettings(page);
@@ -239,8 +250,9 @@ async function verifyExistingFeatures(page) {
     await page.locator('#date-accordion .date-btn[data-date-filter="TODAY"]').click();
     assert.equal(await page.locator('#date-filter-summary').textContent(),'今天');
     assert.equal(await page.locator('#hw-list .hw-card').count(),1);
-    await page.locator('#date-accordion .date-btn[data-date-filter="ALL"]').click();
+    await page.waitForFunction(()=>document.querySelector('#date-accordion').dataset.uiOpen==='false');
     await page.locator('#date-accordion > summary').click();
+    await page.locator('#date-accordion .date-btn[data-date-filter="ALL"]').click();
     assert.equal(await page.locator('#hw-list .hw-card').count(),2);
     await clickTab(page,'analysis');
     await page.locator('#analysis-date-accordion > summary').click();
@@ -318,6 +330,7 @@ async function checkPickerAndGlobalMotion(page) {
     assert.equal(await page.locator('#analysis-custom-date').inputValue(),'');
     assert.equal((await stored(page)).savedState.customDate,'2024-02-29');
     await clickTab(page,'homework');
+    await page.locator('#date-accordion > summary').click();
     await page.locator('#date-accordion .date-btn[data-date-filter="ALL"]').click();await waitSaved(page,{dateFilter:'ALL'});
     await clickTab(page,'calendar');await page.locator('#calendar-content .calendar-grid').waitFor({state:'visible',timeout:15000});
     const slider=await page.evaluate(async()=>{
@@ -357,6 +370,7 @@ async function checkPickerAndGlobalMotion(page) {
     await page.locator('#sync-status.synced').waitFor({state:'visible',timeout:15000});
     await page.locator('input[name="theme"][value="dark"]').check();await closeSettings(page);
     await page.setViewportSize({width:320,height:480});await clickTab(page,'homework');
+    await page.locator('#date-accordion > summary').click();
     await trigger.scrollIntoViewIfNeeded();await trigger.click();await page.waitForTimeout(430);await pickerBounds(page);
     await pickerScreenshot(page,'picker-narrow-dark');
     await page.emulateMedia({forcedColors:'active'});
@@ -590,7 +604,7 @@ async function mainBrowser() {
             assert.ok(result);assert.equal(result.duration,duration);
             assert.match(result.frames[0].transform,style==='fade'?/translateY/:/translateX/);
         }
-        await settings(page);await page.locator('#motion-style').selectOption('glass');
+        await settings(page);await selectMotionStyle(page,'glass');
         const preview=await page.evaluate(()=>{document.querySelector('#motion-preview-button').click();const a=document.querySelector('#motion-preview-card').getAnimations().find(a=>a.id==='better-sms-motion-preview');
             return a?{frames:a.effect.getKeyframes().length,duration:a.effect.getTiming().duration}:null;});
         assert.equal(preview.frames,3);assert.equal(preview.duration,320);await closeSettings(page);
@@ -633,10 +647,11 @@ async function upgradeBrowser(oldExtension,index,style) {
             viewMode:'stacked',theme:'dark',activeTab:'homework'};
         if(style){oldState.motionStyle=style;oldState.motionSpeed=style==='fade'?'fast':'slow';}
         else {delete oldState.motionStyle;delete oldState.motionSpeed;}
-        await page.evaluate(({oldState,completedId})=>chrome.storage.local.set({savedState:oldState,
-            completedHomeworkMap:{[completedId]:true},betterSmsTutorialV1:'done'}),{oldState,completedId});
+        await page.evaluate(({oldState,completedId,completedReminderId})=>chrome.storage.local.set({savedState:oldState,
+            completedHomeworkMap:{[completedId]:true,[completedReminderId]:true},betterSmsTutorialV1:'done'}),{oldState,completedId,completedReminderId});
         await page.reload();await synced(page);
         assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await page.locator('#reminder-list .hw-checkbox').first().isChecked(),true);
         const before=await stored(page);
         for(const key of ['mathGroup','x1','x2','x3']) assert.equal(before.savedState[key],oldState[key]);
         await page.close();
@@ -659,6 +674,9 @@ async function upgradeBrowser(oldExtension,index,style) {
                 await next.locator(`#${id}`).evaluate(el=>el.options[el.selectedIndex].label));
         }
         assert.equal(await next.locator('#hw-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await next.locator('#reminder-list .hw-checkbox').first().isChecked(),true);
+        assert.equal(await next.locator('#hw-list .completion-badge').first().isVisible(),true);
+        assert.equal(await next.locator('#reminder-list .completion-badge').first().isVisible(),true);
         const savedStyle=before.savedState?.motionStyle;
         assert.equal(await next.locator('#motion-style').inputValue(),savedStyle==='book'?'glass':savedStyle||'slide');
         assert.equal(await next.locator('#motion-speed').inputValue(),{slow:'0',normal:'1',fast:'2'}[before.savedState?.motionSpeed||'normal']);
@@ -881,7 +899,7 @@ async function subjectTinyProbe() {
         let index=0;
         for(const old of oldExtensions){
             const v=JSON.parse(fs.readFileSync(path.join(old,'manifest.json'),'utf8')).version;
-            const cases=['1.14.0','1.15.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
+            const cases=['1.14.0','1.15.0','1.16.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
                 ['1.13.0','1.13.1'].includes(v)?['book']:[null];
             for(const style of cases)await upgradeBrowser(old,++index,style);
         }

@@ -1,9 +1,9 @@
-/* Glass enhancement for the existing subject selects. The original selects,
- * options, values and change handlers remain the source of truth. */
+/* Glass enhancement for existing subject and motion selects. The original
+ * selects, options, values and change handlers remain the source of truth. */
 (function attachBetterSMSSubjectPicker(root) {
     'use strict';
     const doc = root.document;
-    const IDS = ['profile-math', 'profile-x1', 'profile-x2', 'profile-x3'];
+    const IDS = ['profile-math', 'profile-x1', 'profile-x2', 'profile-x3', 'motion-style'];
 
     function create() {
         const fields = new Map(), disposers = [];

@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.16.0';
+    const VERSION = '1.16.1';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -175,9 +175,23 @@
         if (!records.length) {
             const empty = document.createElement('div');
             empty.className = 'empty';
-            empty.textContent = cacheUsable
-                ? `沒有符合條件的${kind === 'homework' ? '功課' : '提醒'}。`
-                : '尚未成功載入資料，請登入 SMS 並重新整理。';
+            if (kind === 'reminders' && cacheUsable) {
+                const range = DATE.getFilterRange(state.dateFilter, new Date(), state.customDate);
+                const missing = sourceStartDate && range && range.start && DATE.toDateKey(range.start) < sourceStartDate;
+                if (missing) empty.textContent = '所選日期尚未完整載入，請稍候或重新整理。';
+                else if (isFetching) empty.textContent = '正在同步，上次資料中沒有符合條件的提醒。';
+                else if (lastSyncError) empty.textContent = '同步未成功，上次資料中沒有符合條件的提醒。';
+                else if (isSynced) {
+                    empty.classList.add('reminder-empty-success');
+                    // Decorative local SVG: only show a success mark after a
+                    // successful sync, never for unknown or stale results.
+                    empty.innerHTML = '<svg class="empty-reminder-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="27" fill="currentColor" opacity=".12"></circle><circle cx="32" cy="32" r="21" stroke="currentColor" stroke-width="2.5"></circle><path d="m22 32 7 7 14-15" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"></path></svg><span>目前沒有符合條件的提醒。</span>';
+                } else empty.textContent = '目前快取中沒有符合條件的提醒。';
+            } else {
+                empty.textContent = cacheUsable
+                    ? `沒有符合條件的${kind === 'homework' ? '功課' : '提醒'}。`
+                    : '尚未成功載入資料，請登入 SMS 並重新整理。';
+            }
             container.appendChild(empty);
             return;
         }
@@ -192,6 +206,7 @@
                         <input type="checkbox" class="hw-checkbox" ${done ? 'checked' : ''}>
                         <span class="subject">${escapeHtml(item.subject)}</span>
                     </label>
+                    <span class="completion-badge" ${done ? '' : 'hidden'}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 10 4 4 8-8"></path></svg>已完成</span>
                     <span class="date-badge"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.3"></rect><path d="M6.5 2.8v3.3M13.5 2.8v3.3M3 8.3h14"></path></svg><span>${escapeHtml(item.date)}</span></span>
                 </div>
                 <div class="content">${escapeHtml(item.content)}</div>
@@ -202,6 +217,7 @@
             checkbox.addEventListener('change', () => {
                 if (checkbox.checked) completed[id] = true; else delete completed[id];
                 card.classList.toggle('completed', checkbox.checked);
+                card.querySelector('.completion-badge').hidden = !checkbox.checked;
                 saveCompleted();
                 renderAnalysis();
             });
@@ -315,6 +331,7 @@
 
     function renderMotionControls() {
         $('motion-style').value = state.motionStyle;
+        if (subjectPicker) subjectPicker.refresh($('motion-style'));
         document.documentElement.dataset.motionStyle = state.motionStyle;
         document.documentElement.dataset.motionSpeed = state.motionSpeed;
         $('motion-preview-frame').dataset.motionStyle = state.motionStyle;
@@ -384,17 +401,22 @@
         $('source-date').textContent = cacheUsable && sourceStartDate ? `載入範圍：${sourceStartDate} 起` : '尚未載入資料';
         $('refresh').disabled = isFetching;
         if (isFetching) {
-            badge.className = 'sync-badge syncing'; badge.textContent = '🟠 同步中…';
+            badge.className = 'sync-badge syncing'; badge.textContent = '同步中…';
         } else if (lastSyncError) {
-            badge.className = 'sync-badge error'; badge.textContent = '⚠️ 抓取異常';
+            badge.className = 'sync-badge error'; badge.textContent = '同步異常';
         } else if (isSynced && cacheUsable) {
-            badge.className = 'sync-badge synced'; badge.textContent = '🟢 已同步';
+            badge.className = 'sync-badge synced'; badge.textContent = '已同步';
         } else {
-            badge.className = 'sync-badge pending'; badge.textContent = '🟠 等待 SMS 頁面';
+            badge.className = 'sync-badge pending'; badge.textContent = '等待 SMS 頁面';
         }
-        const message = uiMessage || (!isFetching && lastSyncError ? `${lastSyncError}${cacheUsable ? ' 下方顯示上次成功資料。' : ''}` : '');
+        $('sync-info-button').dataset.status = isFetching ? 'syncing' : lastSyncError ? 'error' : isSynced && cacheUsable ? 'synced' : 'pending';
+        const syncFailure = !isFetching && lastSyncError ? `${lastSyncError}${cacheUsable ? ' 下方顯示上次成功資料。' : ''}` : '';
+        // A validation/storage message must not hide an unrelated sync error.
+        const message = [uiMessage, syncFailure].filter(Boolean).join(' ');
         $('sync-message').textContent = message;
         $('sync-message').hidden = !message;
+        $('sync-detail-status').textContent = message || (isFetching ? '正在從 SMS 同步資料。' :
+            isSynced && cacheUsable ? '已同步；顯示目前載入範圍的資料。' : '尚未成功同步，請開啟 SMS 登入後刷新。');
     }
 
     function renderDeveloper() {
@@ -511,7 +533,7 @@
         const controller = requestController;
         const from = requestedFromDate();
         requestFromDate = from;
-        isFetching = true; uiMessage = ''; renderStatus(); renderAnalysis();
+        isFetching = true; uiMessage = ''; renderStatus(); renderRecords();
         let directError = null;
         let source = 'extension';
         try {
@@ -569,7 +591,16 @@
         }
     }
 
+    function closeQuickDate() {
+        const details = $('date-accordion');
+        const targetOpen = details.dataset.uiOpen == null ? details.open : details.dataset.uiOpen === 'true';
+        if (!targetOpen) return;
+        if (globalMotion) globalMotion.close(details);
+        else { details.open = false; details.dataset.uiOpen = 'false'; }
+    }
+
     function chooseTab(name, focus = false) {
+        closeQuickDate();
         if (datePicker && datePicker.isOpen()) datePicker.close(false);
         if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
         const previous = state.activeTab;
@@ -607,6 +638,11 @@
             panel.removeAttribute('aria-hidden');
         }
         function request(open) {
+            if (open) {
+                if (globalMotion) globalMotion.close($('date-accordion'));
+                else $('date-accordion').open = false;
+                if (datePicker && datePicker.isOpen()) datePicker.close(false, true);
+            }
             if (!open && subjectPicker) subjectPicker.close(false, true);
             const wasVisible = details.open;
             let from = null;
@@ -658,11 +694,27 @@
             if (!targetOpen && subjectPicker) subjectPicker.close(false, true);
             summary.setAttribute('aria-expanded', String(targetOpen));
         });
-        return settle;
+        return { settle, close:() => request(false) };
     }
 
     function bindEvents() {
-        const settleProfileMenu = bindProfileMenuMotion();
+        const profileMenu = bindProfileMenuMotion();
+        const settleProfileMenu = profileMenu.settle;
+        // These are separate entries in one toolbar. Only one floating panel
+        // is open at once, so neither obscures the other on a narrow screen.
+        $('date-accordion').querySelector('summary').addEventListener('click', () => {
+            const d = $('date-accordion');
+            const open = d.dataset.uiOpen == null ? d.open : d.dataset.uiOpen === 'true';
+            if (!open) profileMenu.close();
+        });
+        document.addEventListener('pointerdown', event => {
+            if (!$('date-accordion').contains(event.target) && !(datePicker && datePicker.contains(event.target))) closeQuickDate();
+        }, true);
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && $('date-accordion').contains(document.activeElement)) {
+                closeQuickDate(); $('date-accordion').querySelector('summary').focus({ preventScroll:true });
+            }
+        });
         const profileFields = { 'profile-math': 'mathGroup', 'profile-x1': 'x1', 'profile-x2': 'x2', 'profile-x3': 'x3' };
         Object.entries(profileFields).forEach(([id, key]) => $(id).addEventListener('change', event => {
             state[key] = event.target.value;
@@ -672,6 +724,7 @@
         document.querySelectorAll('.date-btn').forEach(button => button.addEventListener('click', () => {
             state.dateFilter = button.dataset.dateFilter; uiMessage = '';
             saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
+            if ($('date-accordion').contains(button)) closeQuickDate();
         }));
         function applyCustomDate(inputId) {
             const selected = $(inputId).value;
@@ -682,6 +735,7 @@
             }
             state.customDate = selected; state.dateFilter = 'CUSTOM'; uiMessage = '';
             saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
+            if (inputId === 'custom-date') closeQuickDate();
         }
         $('apply-custom-date').addEventListener('click', () => applyCustomDate('custom-date'));
         $('analysis-apply-custom-date').addEventListener('click', () => applyCustomDate('analysis-custom-date'));
@@ -759,6 +813,7 @@
                 $('settings-close').focus(); return;
             }
             if (datePicker && datePicker.isOpen()) datePicker.close(false);
+            if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
             if (panel.hidden) return;
             panel.setAttribute('inert', ''); panel.setAttribute('aria-hidden', 'true'); panel.dataset.closing = 'true';
             const finish = () => {
@@ -780,7 +835,8 @@
         document.addEventListener('keydown', event => { if (event.key === 'Escape' && isSettingsOpen()) showSettings(false); });
         document.addEventListener('click', event => {
             if (isSettingsOpen() && !$('settings-panel').contains(event.target) && !$('settings-button').contains(event.target) &&
-                !(datePicker && datePicker.contains(event.target))) showSettings(false, false);
+                !(datePicker && datePicker.contains(event.target)) &&
+                !(subjectPicker && subjectPicker.contains(event.target))) showSettings(false, false);
         });
         $('apply-from-date').addEventListener('click', () => {
             const date = $('fetch-from-date').value;
@@ -810,6 +866,14 @@
         try { if (globalThis.BetterSMSDatePicker) datePicker = globalThis.BetterSMSDatePicker.create(); } catch (_error) { datePicker = null; }
         try { if (globalThis.BetterSMSSubjectPicker) subjectPicker = globalThis.BetterSMSSubjectPicker.create(); } catch (_error) { subjectPicker = null; }
         try { if (globalThis.BetterSMSGlobalMotion) globalMotion = globalThis.BetterSMSGlobalMotion.create(); } catch (_error) { globalMotion = null; }
+        try {
+            if (!globalThis.BetterSMSCompactPopover) throw new Error('Popover unavailable');
+            globalThis.BetterSMSCompactPopover.attach($('sync-info-anchor'), $('sync-info-button'), $('sync-details'));
+        } catch (_error) {
+            // Safe fallback: keep the existing status and details visible.
+            $('sync-info-button').disabled = true;
+            $('sync-info-anchor').classList.add('is-fallback');
+        }
         if (globalThis.BetterSMSCalendarUI) {
             calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab,
                 onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); } });

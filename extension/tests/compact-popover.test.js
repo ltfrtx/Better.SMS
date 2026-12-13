@@ -1,0 +1,39 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {JSDOM}=require('jsdom');
+const code=fs.readFileSync(path.join(__dirname,'..','compact-popover.js'),'utf8');
+function make() {
+    const dom=new JSDOM('<div id="anchor"><button id="trigger" aria-controls="panel">詳情</button><div id="panel"><a href="#">SMS</a></div></div><button id="outside">Outside</button>',{runScripts:'outside-only',pretendToBeVisual:true});
+    const w=dom.window,d=w.document;w.eval(code);
+    const anchor=d.querySelector('#anchor'), trigger=d.querySelector('#trigger'),panel=d.querySelector('#panel');
+    const popover=w.BetterSMSCompactPopover.attach(anchor,trigger,panel);
+    return {dom,w,d,anchor,trigger,panel,popover};
+}
+
+test('details open on pointer hover and close on leave, without treating touch as hover',()=>{
+    const p=make();assert.equal(p.panel.hidden,true);assert.equal(p.trigger.getAttribute('aria-expanded'),'false');
+    p.anchor.dispatchEvent(new p.w.Event('pointerenter'));assert.equal(p.panel.hidden,false);
+    p.anchor.dispatchEvent(new p.w.Event('pointerleave'));assert.equal(p.panel.hidden,true);
+    const touch=new p.w.Event('pointerenter');Object.defineProperty(touch,'pointerType',{value:'touch'});
+    p.anchor.dispatchEvent(touch);assert.equal(p.panel.hidden,true);
+    p.popover.destroy();p.dom.window.close();
+});
+
+test('focus, links, click, Escape and outside pointer work without losing keyboard access',()=>{
+    const p=make();p.trigger.focus();assert.equal(p.panel.hidden,false);
+    p.panel.querySelector('a').focus();assert.equal(p.panel.hidden,false);
+    p.d.activeElement.dispatchEvent(new p.w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    assert.equal(p.panel.hidden,true);assert.equal(p.d.activeElement,p.trigger);assert.equal(p.trigger.getAttribute('aria-expanded'),'false');
+    p.trigger.click();assert.equal(p.panel.hidden,false);assert.equal(p.trigger.getAttribute('aria-expanded'),'true');
+    p.trigger.click();assert.equal(p.panel.hidden,true);
+    p.trigger.click();assert.equal(p.panel.hidden,false);
+    p.d.querySelector('#outside').dispatchEvent(new p.w.MouseEvent('pointerdown',{bubbles:true}));assert.equal(p.panel.hidden,true);
+    p.popover.destroy();p.dom.window.close();
+});
+
+test('destroy removes all document and element listeners',()=>{
+    const p=make();p.popover.destroy();p.anchor.dispatchEvent(new p.w.Event('pointerenter'));
+    assert.equal(p.panel.hidden,true);p.trigger.click();assert.equal(p.panel.hidden,true);p.dom.window.close();
+});
