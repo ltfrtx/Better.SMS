@@ -1,0 +1,230 @@
+/* global chrome */
+(function initializeBetterSMSTutorial() {
+    'use strict';
+
+    const KEY = 'betterSmsTutorialV1';
+    const DISMISS_MESSAGE = 'BETTER_SMS_TUTORIAL_DISMISS_V1';
+    const steps = [
+        {
+            title: '歡迎使用 Better.SMS',
+            description: '用幾個簡短步驟認識這個插件。教程會指出現有按鈕，並提供一個獨立的虛構示例。',
+            hint: '可隨時跳過；之後可在右下角「設定」重看。',
+            target: null
+        },
+        {
+            title: '先連接 SMS',
+            description: '按「開啟 SMS」登入學校網站，回來後可按「重新整理」。上方會顯示同步狀態和最後更新時間。',
+            hint: '教程不會替你登入或按下按鈕。',
+            target: '.sync-actions'
+        },
+        {
+            title: '查看功課與提醒',
+            description: '切換「功課」或「提醒」查看清單；可在真實清單勾選完成。試試以下示例：',
+            stackedDescription: '「功課＋提醒」同時顯示兩個清單；可在真實清單勾選完成。試試以下示例：',
+            hint: '',
+            target: '#list-tabs',
+            example: true
+        },
+        {
+            title: '篩選想看的內容',
+            description: '按「日期篩選」選擇範圍；旁邊的書本按鈕是原有選科設定，可按需要使用。',
+            hint: '「下個上學天」只跳過週末，未計算公眾或學校假期。教程不會更改篩選設定。',
+            target: '.quick-filter-row'
+        },
+        {
+            title: '時間分析與月曆',
+            description: '「時間分析」查看篩選後未完成的功課；未提供時間的項目不會被當成完整估算。',
+            hint: '「月曆 Beta」可查看留堂或小測，功能仍在適配。',
+            target: '#list-tabs'
+        },
+        {
+            title: '完成！隨時回來重看',
+            description: '右下角「設定」可調整外觀及清單顯示方式，也可以在那裏按「重看新手教程」。',
+            hint: '示例不會更改真實功課、提醒或完成狀態。',
+            target: '#settings-button'
+        }
+    ];
+
+    const $ = id => document.getElementById(id);
+    const layer = $('tutorial-layer');
+    const card = $('tutorial-card');
+    const spot = $('tutorial-spotlight');
+    const settings = $('settings-panel');
+    const settingsButton = $('settings-button');
+    let step = 0;
+    let autoHandled = false;
+    let returnFocus = null;
+    let inertState = [];
+
+    function setBackgroundInert(active) {
+        if (active) {
+            inertState = Array.from(document.body.children)
+                .filter(element => element !== layer && element.tagName !== 'SCRIPT')
+                .map(element => ({ element, inert: element.hasAttribute('inert') }));
+            inertState.forEach(({ element }) => element.setAttribute('inert', ''));
+        } else {
+            inertState.forEach(({ element, inert }) => {
+                if (!inert) element.removeAttribute('inert');
+            });
+            inertState = [];
+        }
+    }
+
+    function placeGuide() {
+        if (layer.hidden) return;
+        const selected = steps[step];
+        const target = selected.target && document.querySelector(selected.target);
+        const rect = target && target.getBoundingClientRect();
+        const valid = rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+        const viewportHeight = window.innerHeight;
+        // On a short popup, keep the real highlighted control visible and let
+        // the tutorial card scroll rather than covering the control entirely.
+        card.style.maxHeight = 'calc(100vh - 24px)';
+        let cardHeight = card.getBoundingClientRect().height;
+        let top = (viewportHeight - cardHeight) / 2;
+        if (valid) {
+            const pad = 5;
+            const left = Math.max(3, rect.left - pad);
+            const right = Math.min(window.innerWidth - 3, rect.right + pad);
+            const upper = Math.max(3, rect.top - pad);
+            const lower = Math.min(viewportHeight - 3, rect.bottom + pad);
+            spot.style.left = `${left}px`;
+            spot.style.top = `${upper}px`;
+            spot.style.width = `${Math.max(0, right - left)}px`;
+            spot.style.height = `${Math.max(0, lower - upper)}px`;
+            spot.hidden = false;
+            layer.classList.remove('no-spotlight');
+            const below = viewportHeight - rect.bottom - 28;
+            const above = rect.top - 28;
+            if (cardHeight <= below) {
+                top = viewportHeight - cardHeight - 14;
+            } else if (cardHeight <= above) {
+                top = rect.top - 16 - cardHeight;
+            } else if (Math.max(below, above) >= 130) {
+                card.style.maxHeight = `${Math.max(below, above)}px`;
+                cardHeight = card.getBoundingClientRect().height;
+                top = below >= above ? rect.bottom + 16 : rect.top - 16 - cardHeight;
+            } else {
+                // Tiny viewports may not have enough room on either side.
+                top = (viewportHeight - cardHeight) / 2;
+            }
+        } else {
+            spot.hidden = true;
+            layer.classList.add('no-spotlight');
+        }
+        card.style.top = `${Math.max(12, Math.min(top, viewportHeight - cardHeight - 12))}px`;
+    }
+
+    function showStep() {
+        const selected = steps[step];
+        $('tutorial-progress').textContent = `第 ${step + 1} 步，共 ${steps.length} 步`;
+        $('tutorial-title').textContent = selected.title;
+        $('tutorial-description').textContent = selected.stackedDescription && $('tab-reminders').hidden
+            ? selected.stackedDescription : selected.description;
+        $('tutorial-hint').textContent = selected.hint;
+        $('tutorial-hint').hidden = !selected.hint;
+        $('tutorial-example').hidden = !selected.example;
+        if (selected.example) $('tutorial-demo-check').checked = false;
+        $('tutorial-previous').disabled = step === 0;
+        $('tutorial-next').textContent = step === steps.length - 1 ? '開始使用' : '下一步';
+        layer.dataset.guideTarget = selected.target || '';
+        document.querySelector('.tutorial-main').scrollTop = 0;
+        const target = selected.target && document.querySelector(selected.target);
+        if (target && typeof target.scrollIntoView === 'function') {
+            target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+        }
+        placeGuide();
+        requestAnimationFrame(placeGuide);
+    }
+
+    function openGuide(manual) {
+        if (!layer.hidden) return;
+        autoHandled = true;
+        returnFocus = manual ? settingsButton : document.activeElement;
+        if (!settings.hidden) {
+            settings.hidden = true;
+            settingsButton.setAttribute('aria-expanded', 'false');
+        }
+        step = 0;
+        setBackgroundInert(true);
+        layer.hidden = false;
+        showStep();
+        card.focus();
+    }
+
+    function displaySaveWarning() {
+        const notice = $('tutorial-notice');
+        notice.textContent = '未能記住教程選擇，下次開啟時可能會再次顯示。';
+        notice.hidden = false;
+    }
+
+    function saveDismissed() {
+        const directFallback = () => {
+            try {
+                chrome.storage.local.set({ [KEY]: 'done' }, () => {
+                    if (chrome.runtime.lastError) displaySaveWarning();
+                });
+            } catch (_error) { displaySaveWarning(); }
+        };
+        try {
+            chrome.runtime.sendMessage({ type: DISMISS_MESSAGE }, response => {
+                if (chrome.runtime.lastError || !response || !response.ok) directFallback();
+            });
+        } catch (_error) { directFallback(); }
+    }
+
+    function closeGuide() {
+        if (layer.hidden) return;
+        layer.hidden = true;
+        setBackgroundInert(false);
+        const focusTarget = returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function'
+            ? returnFocus : settingsButton;
+        focusTarget.focus();
+        saveDismissed();
+    }
+
+    function maybeOpenAutomatically(value) {
+        if (value === 'pending' && !autoHandled) openGuide(false);
+    }
+
+    $('tutorial-replay').addEventListener('click', () => openGuide(true));
+    $('tutorial-skip').addEventListener('click', closeGuide);
+    $('tutorial-previous').addEventListener('click', () => { if (step > 0) { step -= 1; showStep(); } });
+    $('tutorial-next').addEventListener('click', () => {
+        if (step < steps.length - 1) { step += 1; showStep(); }
+        else closeGuide();
+    });
+    layer.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); closeGuide(); return; }
+        if (event.key !== 'Tab') return;
+        const focusable = Array.from(card.querySelectorAll('button:not(:disabled), input:not(:disabled), [tabindex="0"]'))
+            .filter(element => !element.hidden && !element.closest('[hidden]'));
+        if (!focusable.length) { event.preventDefault(); card.focus(); return; }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === card)) {
+            event.preventDefault(); last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault(); first.focus();
+        }
+    });
+    window.addEventListener('resize', placeGuide);
+    document.body.addEventListener('scroll', placeGuide, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(placeGuide);
+        observer.observe($('sync-message'));
+    }
+
+    // Subscribe before the initial read: an install/update event can complete
+    // before OR after the popup opens. No record or setting keys are inspected.
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes[KEY]) maybeOpenAutomatically(changes[KEY].newValue);
+    });
+    try {
+        chrome.storage.local.get([KEY], values => {
+            if (!chrome.runtime.lastError) maybeOpenAutomatically(values[KEY]);
+        });
+    } catch (_error) {
+        // Manual replay remains available when storage cannot be read.
+    }
+})();

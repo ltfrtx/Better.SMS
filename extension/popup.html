@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>Better.SMS</title>
+  <link rel="stylesheet" href="tutorial.css">
   <style>
     * { box-sizing: border-box; }
 
@@ -751,7 +752,7 @@
   <div class="header">
     <div class="header-title-group">
       <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.10.1</div>
+      <div class="author">BetterSMS_1.11.0</div>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -916,6 +917,11 @@
   <button id="settings-button" class="settings-button" type="button" aria-label="Better.SMS 設定" aria-controls="settings-panel" aria-haspopup="dialog" aria-expanded="false" title="Better.SMS 設定"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10m4 0h2M4 12h3m4 0h9M4 17h9m4 0h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
   <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Better.SMS 設定" hidden>
     <div class="settings-header"><h3>Better.SMS 設定</h3><button id="settings-close" class="settings-close" type="button" aria-label="關閉設定">×</button></div>
+    <div class="tutorial-replay-row">
+      <div class="tutorial-replay-copy"><strong>新手教程</strong><small>認識介面，隨時可以重看。</small></div>
+      <button id="tutorial-replay" class="small-button" type="button">重看新手教程</button>
+    </div>
+    <hr class="settings-divider">
     <fieldset>
       <legend>外觀模式</legend>
       <div class="theme-options">
@@ -955,6 +961,35 @@
     </details>
   </div>
 
+  <div id="tutorial-notice" class="tutorial-notice" role="status" hidden></div>
+  <div id="tutorial-layer" class="tutorial-layer no-spotlight" hidden>
+    <div id="tutorial-spotlight" class="tutorial-spotlight" aria-hidden="true" hidden></div>
+    <section id="tutorial-card" class="tutorial-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" aria-describedby="tutorial-description" tabindex="-1">
+      <div class="tutorial-main">
+      <div class="tutorial-eyebrow">
+        <div class="tutorial-brand"><span class="tutorial-brand-mark" aria-hidden="true">B.</span> BETTER.SMS 新手教程</div>
+        <span id="tutorial-progress" class="tutorial-progress"></span>
+      </div>
+      <div aria-live="polite" aria-atomic="true">
+        <h3 id="tutorial-title"></h3>
+        <p id="tutorial-description" class="tutorial-description"></p>
+        <p id="tutorial-hint" class="tutorial-hint"></p>
+      </div>
+      <div id="tutorial-example" class="tutorial-example" hidden>
+        <div class="tutorial-example-tag">虛構示例 · 只在這裏練習</div>
+        <label><input id="tutorial-demo-check" type="checkbox"> <span>示例功課：閱讀練習</span></label>
+        <p>這個勾選只存在於教程內，不會更改真實紀錄。</p>
+      </div>
+      </div>
+      <div class="tutorial-footer">
+        <button id="tutorial-skip" class="tutorial-skip" type="button">跳過教程</button>
+        <span class="tutorial-footer-spacer"></span>
+        <button id="tutorial-previous" type="button">上一步</button>
+        <button id="tutorial-next" class="tutorial-next" type="button">下一步</button>
+      </div>
+    </section>
+  </div>
+
   <script src="date-utils.js"></script>
   <script src="homework-parser.js"></script>
   <script src="sms-document.js"></script>
@@ -966,5 +1001,6 @@
   <script src="calendar-client.js"></script>
   <script src="calendar-ui.js"></script>
   <script src="popup.js"></script>
+  <script src="tutorial.js"></script>
 </body>
 </html>
