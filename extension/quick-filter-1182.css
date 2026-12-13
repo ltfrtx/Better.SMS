@@ -1,0 +1,74 @@
+/* 1.18.2 Alpha: one in-flow date and subject disclosure. */
+.quick-filter-row {
+  display:block; gap:0; padding:0; overflow:visible;
+  border:1px solid rgba(191,222,238,.92); border-radius:14px;
+  background:linear-gradient(145deg,rgba(253,255,255,.96),rgba(235,249,255,.94));
+  box-shadow:inset 0 1px rgba(255,255,255,.95),0 3px 12px rgba(23,89,125,.05);
+}
+.quick-filter-row > .date-box {
+  display:block; position:relative; width:100%; margin:0; overflow:visible;
+  border:0; border-radius:inherit; background:transparent;
+}
+.quick-filter-row .date-summary {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  width:100%; height:auto; min-height:40px; padding:8px 11px;
+  border-radius:12px; color:#285c78; background:rgba(255,255,255,.48);
+}
+.quick-filter-row .date-summary:hover { background:rgba(255,255,255,.8); }
+.quick-filter-row .date-summary:focus-visible { outline:2px solid #0284c7; outline-offset:2px; }
+.quick-filter-row .quick-date-label { display:flex; align-items:center; gap:0; flex:1; min-width:0; }
+.quick-filter-row .date-current { flex:none; max-width:50%; }
+.quick-filter-row .quick-filter-panel {
+  position:relative; isolation:isolate; overflow:visible;
+  border-top:1px solid rgba(168,205,224,.42); border-radius:0 0 12px 12px;
+  background:linear-gradient(145deg,rgba(253,255,255,.91),rgba(231,247,255,.87) 52%,rgba(247,252,255,.94));
+  box-shadow:inset 0 1px rgba(255,255,255,.95);
+}
+.quick-filter-row .quick-filter-panel > .subject-ambient { z-index:0; border-radius:inherit; }
+.quick-filter-row .quick-filter-panel > .date-content,
+.quick-filter-row .quick-filter-panel > .profile-content {
+  position:relative; z-index:1; top:auto; right:auto; bottom:auto; left:auto;
+  width:auto; max-width:none; height:auto; max-height:none; overflow:visible;
+  border:0; border-radius:0; background:transparent; box-shadow:none;
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+.quick-filter-row .quick-filter-panel > .date-content { padding:11px 12px 10px; }
+.quick-filter-row .quick-filter-panel > .profile-content {
+  padding:10px 12px 13px; border-top:1px solid rgba(128,184,211,.25);
+}
+.quick-filter-section-title {
+  margin:0 0 9px; color:#173e58; font-size:13px; font-weight:700;
+}
+.quick-filter-row .profile-panel-title { margin:0 0 9px; font-size:13px; }
+.quick-filter-row .profile-panel-title::before { height:14px; }
+html[data-theme="dark"] .quick-filter-row {
+  border-color:#365269; background:#1c3142; box-shadow:inset 0 1px rgba(255,255,255,.05);
+}
+html[data-theme="dark"] .quick-filter-row > .date-box { background:transparent; }
+html[data-theme="dark"] .quick-filter-row .date-summary { color:#d1ecfa; background:rgba(48,82,105,.55); }
+html[data-theme="dark"] .quick-filter-row .date-summary:hover { background:rgba(57,99,126,.8); }
+html[data-theme="dark"] .quick-filter-row .quick-filter-panel {
+  border-color:rgba(120,169,195,.3);
+  background:linear-gradient(145deg,rgba(30,57,78,.96),rgba(27,52,72,.94) 52%,rgba(39,72,96,.96));
+  box-shadow:inset 0 1px rgba(220,247,255,.08);
+}
+html[data-theme="dark"] .quick-filter-row .quick-filter-panel > .date-content,
+html[data-theme="dark"] .quick-filter-row .quick-filter-panel > .profile-content { background:transparent; box-shadow:none; }
+html[data-theme="dark"] .quick-filter-row .quick-filter-panel > .profile-content { border-top-color:rgba(169,213,237,.20); }
+html[data-theme="dark"] .quick-filter-section-title { color:#e2f4ff; }
+@media (max-width:300px) {
+  .quick-filter-row .date-summary { padding-left:8px; padding-right:8px; }
+  .quick-filter-row .quick-filter-panel > .date-content,
+  .quick-filter-row .quick-filter-panel > .profile-content { padding-left:9px; padding-right:9px; }
+}
+@media (prefers-reduced-transparency:reduce) {
+  .quick-filter-row .quick-filter-panel { background:#f3fbff; }
+  html[data-theme="dark"] .quick-filter-row .quick-filter-panel { background:#203a50; }
+}
+@media (forced-colors:active) {
+  .quick-filter-row .quick-filter-panel,
+  html[data-theme="dark"] .quick-filter-row .quick-filter-panel { background:Canvas; border-color:CanvasText; box-shadow:none; }
+  .quick-filter-row .date-summary,
+  html[data-theme="dark"] .quick-filter-row .date-summary { color:CanvasText; background:Canvas; }
+  .quick-filter-section-title,html[data-theme="dark"] .quick-filter-section-title { color:CanvasText; }
+}
