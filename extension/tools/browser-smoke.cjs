@@ -510,9 +510,12 @@ async function nativePopupProbe(context,worker,regularPage,id) {
         assert.equal(headerProbe.result.value.hidden,true);
         await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:headerProbe.result.value.x,y:headerProbe.result.value.y,button:'none'});
         const shown=await command('Runtime.evaluate',{returnByValue:true,expression:`(() => {const e=document.querySelector('#brand-version-info'),r=e.getBoundingClientRect(),s=getComputedStyle(e);
-            return {hidden:e.hidden,text:e.textContent,visibility:s.visibility,width:r.width,height:r.height,
+            const brand=document.querySelector('#brand-title').getBoundingClientRect(),sync=document.querySelector('#sync-info-button').getBoundingClientRect();
+            return {hidden:e.hidden,text:e.textContent,visibility:s.visibility,width:r.width,height:r.height,position:s.position,border:s.borderTopWidth,
+                below:r.top>=brand.bottom-.1,aboveSync:sync.top>=r.bottom-.1,
                 inside:r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1};})()`});
-        assert.ok(!shown.exceptionDetails);assert.deepEqual(shown.result.value,{hidden:false,text:'BetterSMS 1.17 BugFix',visibility:'visible',width:shown.result.value.width,height:shown.result.value.height,inside:true});
+        assert.ok(!shown.exceptionDetails);assert.deepEqual(shown.result.value,{hidden:false,text:versionName,visibility:'visible',width:shown.result.value.width,height:shown.result.value.height,
+            position:'static',border:'0px',below:true,aboveSync:true,inside:true});
         assert.ok(shown.result.value.width>0&&shown.result.value.height>0);
         await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.width-3,y:p.height-3,button:'none'});
         const hidden=await command('Runtime.evaluate',{returnByValue:true,expression:`document.querySelector('#brand-version-info').hidden`});
@@ -735,7 +738,7 @@ async function upgradeBrowser(oldExtension,index,style,lowPerformance) {
         await page.evaluate(({oldState,completedId,completedReminderId})=>chrome.storage.local.set({savedState:oldState,
             completedHomeworkMap:{[completedId]:true,[completedReminderId]:true},betterSmsTutorialV1:'done'}),{oldState,completedId,completedReminderId});
         await page.reload();await synced(page);
-        if(oldVersion==='1.17.0')assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
+        if(['1.17.0','1.17.1'].includes(oldVersion))assert.equal(await page.locator('#hw-list .hw-card').filter({hasText:fictionalName}).locator('.hw-checkbox').isChecked(),true);
         else assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
         assert.equal(await page.locator('#reminder-list .hw-checkbox').first().isChecked(),true);
         const before=await stored(page);
@@ -995,9 +998,9 @@ async function nativeOnly() {
         let index=0;
         for(const old of oldExtensions){
             const v=JSON.parse(fs.readFileSync(path.join(old,'manifest.json'),'utf8')).version;
-            const cases=['1.14.0','1.15.0','1.16.0','1.16.1','1.17.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
+            const cases=['1.14.0','1.15.0','1.16.0','1.16.1','1.17.0','1.17.1'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
                 ['1.13.0','1.13.1'].includes(v)?['book']:[null];
-            for(const style of cases)for(const low of v==='1.17.0'?[false,true]:[undefined])await upgradeBrowser(old,++index,style,low);
+            for(const style of cases)for(const low of ['1.17.0','1.17.1'].includes(v)?[false,true]:[undefined])await upgradeBrowser(old,++index,style,low);
         }
         console.log(`ALL CHROMIUM CHECKS PASSED (${index} same-ID updates)`);
     }finally{fs.rmSync(scratch,{recursive:true,force:true});}

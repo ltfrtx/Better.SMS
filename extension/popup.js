@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.17.1';
+    const VERSION = '1.18.0';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -237,6 +237,18 @@
             checkbox.setAttribute('aria-label', `標記${kind === 'homework' ? '功課' : '提醒'}完成：${item.subject || ''} ${item.date || ''}`);
             rendered.push({ id, originalIndex, card, checkbox });
             checkbox.addEventListener('change', () => {
+                const motion = globalThis.BetterSMSMotion;
+                let positions = null;
+                if (kind === 'homework' && motion && motion.validStyle(state.motionStyle) !== 'off' && !motion.reducedMotion()) {
+                    positions = new Map();
+                    // Read all current visual positions before cancelling an interrupted
+                    // move, so a rapid second click continues from where it is now.
+                    for (const row of rendered) {
+                        const rect = row.card.getBoundingClientRect();
+                        positions.set(row.card, { left:rect.left, top:rect.top, right:rect.right, bottom:rect.bottom });
+                    }
+                    for (const row of rendered) motion.cancel(row.card, 'better-sms-ui-homework-reorder');
+                }
                 if (checkbox.checked) completed[id] = true; else delete completed[id];
                 // The legacy ID can be shared by identical records; keep every
                 // visible copy in sync with its one stored completion value.
@@ -258,6 +270,27 @@
                     });
                     if (focused && document.activeElement !== focused && focused.isConnected) focused.focus({ preventScroll:true });
                     document.body.scrollTop = scrollTop;
+                    if (positions) {
+                        const viewportWidth = window.innerWidth || document.documentElement.clientWidth;
+                        const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+                        // Animate only cards which start or end near the viewport. This
+                        // avoids promoting hundreds of off-screen cards into layers.
+                        const nearViewport = rect => rect.bottom > -viewportHeight && rect.top < viewportHeight * 2 &&
+                            rect.right > -viewportWidth && rect.left < viewportWidth * 2;
+                        const moves = [];
+                        for (const row of rendered) {
+                            const first = positions.get(row.card), last = row.card.getBoundingClientRect();
+                            if (!first || (!nearViewport(first) && !nearViewport(last))) continue;
+                            const dx = first.left - last.left, dy = first.top - last.top;
+                            if (Math.abs(dx) > .5 || Math.abs(dy) > .5) moves.push({card:row.card, dx, dy});
+                        }
+                        for (const move of moves) motion.playUI(move.card, {
+                            id:'homework-reorder', frames:[
+                                { transform:`translate(${move.dx}px, ${move.dy}px)` },
+                                { transform:'translate(0px, 0px)' }
+                            ]
+                        });
+                    }
                     $('homework-sort-status').textContent = checkbox.checked ? '已完成功課已移至列表後方。' : '功課已移回未完成區。';
                 }
                 saveCompleted();
@@ -941,7 +974,7 @@
         try { if (globalThis.BetterSMSGlobalMotion) globalMotion = globalThis.BetterSMSGlobalMotion.create(); } catch (_error) { globalMotion = null; }
         try {
             if (!globalThis.BetterSMSCompactPopover) throw new Error('Popover unavailable');
-            globalThis.BetterSMSCompactPopover.attach($('brand-title-group'), $('brand-title'), $('brand-version-info'));
+            globalThis.BetterSMSCompactPopover.attach($('brand-title-group'), $('brand-title'), $('brand-version-info'), { transient:true });
         } catch (_error) {
             // CSS hover/focus fallback still exposes the version without a
             // delayed browser-native tooltip when the enhancement is missing.
