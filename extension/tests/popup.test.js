@@ -10,7 +10,7 @@ const calendarFixtures = require('./fixtures/calendar-synthetic.js');
 const root = path.join(__dirname, '..');
 const popupHTML = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const fixture = fs.readFileSync(path.join(__dirname, 'fixtures/sms-synthetic.html'), 'utf8');
-const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'motion.js', 'glass-nav.js', 'date-picker.js', 'global-motion.js', 'popup.js'];
+const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'motion.js', 'glass-nav.js', 'date-picker.js', 'subject-picker.js', 'global-motion.js', 'popup.js'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const sampleProfile = { x1: 'PHY', x2: 'CHEM', x3: 'ICT', mathGroup: 'Gp6', modules: 'NONE', dateFilter: 'ALL' };
 
@@ -122,6 +122,7 @@ function makePopup(options = {}) {
     };
     for (const script of scripts) {
         if (script === 'popup.js' && options.failDatePicker) window.BetterSMSDatePicker.create = () => { throw new Error('simulated enhancement failure'); };
+        if (script === 'popup.js' && options.failSubjectPicker) window.BetterSMSSubjectPicker.create = () => { throw new Error('simulated enhancement failure'); };
         window.eval(fs.readFileSync(path.join(root, script), 'utf8'));
     }
     return { dom, window, doc: window.document, store, requests, tabMessages, errors, intervals };
@@ -1060,4 +1061,48 @@ test('native date controls and saved data still load if picker enhancement is un
     assert.equal(app.doc.querySelector('#calendar-month').hidden,false);
     assert.equal(app.store.savedState.futureFlag,'fictional-kept');assert.deepEqual(app.store.completedHomeworkMap,completion);
     assert.deepEqual(app.errors,[]);
+});
+
+
+test('glass subject controls retain native selection, save a user choice and preserve other state', async t => {
+    const completion={'fictional-completion':true};
+    const app=makePopup({pickerLayout:true,store:{savedState:{mathGroup:'Gp1',x1:'ALL',x2:'ALL',x3:'ALL',futureFlag:'fictional-kept'},completedHomeworkMap:completion}});
+    t.after(()=>app.dom.window.close());const {doc,store}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const select=doc.querySelector('#profile-math'),trigger=doc.querySelector('#profile-math-glass-trigger');
+    assert.equal(select.hidden,true);assert.equal(select.value,'Gp1');assert.match(trigger.textContent,/Group 1/);
+    doc.querySelector('#profile-accordion > summary').click();trigger.click();
+    assert.equal(trigger.getAttribute('aria-expanded'),'true');
+    doc.querySelector('#better-sms-subject-options [data-index="2"]').click();
+    await waitFor(()=>store.savedState.mathGroup==='Gp2');
+    assert.equal(select.value,'Gp2');assert.match(trigger.textContent,/Group 2/);
+    assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(store.completedHomeworkMap,completion);
+    trigger.click();doc.querySelector('#profile-accordion > summary').click();
+    assert.equal(trigger.getAttribute('aria-expanded'),'false');assert.equal(doc.querySelector('#better-sms-subject-picker').hidden,true);
+    assert.deepEqual(app.errors,[]);
+});
+
+test('native subject controls and saved state remain usable if glass enhancement fails', async t => {
+    const completion={'fictional-completion':true};
+    const app=makePopup({failSubjectPicker:true,store:{savedState:{mathGroup:'Gp1',futureFlag:'fictional-kept'},completedHomeworkMap:completion}});
+    t.after(()=>app.dom.window.close());const {window,doc,store}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const select=doc.querySelector('#profile-math');assert.equal(select.hidden,false);assert.equal(select.value,'Gp1');
+    change(window,select,'Gp2');await waitFor(()=>store.savedState.mathGroup==='Gp2');
+    assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(store.completedHomeworkMap,completion);assert.deepEqual(app.errors,[]);
+});
+
+test('homework and reminder cards retain content and completion behavior with line icons', async t => {
+    const app=makePopup();t.after(()=>app.dom.window.close());const {doc,store}=app;
+    await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
+    const homework=doc.querySelector('#hw-list .hw-card'),checkbox=homework.querySelector('.hw-checkbox');
+    assert.ok(homework.querySelector('.content'));assert.equal(homework.querySelectorAll('.card-line-icon').length,3);
+    checkbox.click();await waitFor(()=>Object.values(store.completedHomeworkMap||{}).includes(true));
+    assert.equal(homework.classList.contains('completed'),true);
+    doc.querySelector('#tab-reminders').click();
+    const reminder=doc.querySelector('#reminder-list .hw-card');
+    assert.ok(reminder.querySelector('.content'));assert.equal(reminder.querySelectorAll('.card-line-icon').length,3);
+    const before=Object.keys(store.completedHomeworkMap||{}).length;reminder.querySelector('.hw-checkbox').click();
+    await waitFor(()=>Object.keys(store.completedHomeworkMap||{}).length>before);
+    assert.equal(reminder.classList.contains('completed'),true);assert.deepEqual(app.errors,[]);
 });

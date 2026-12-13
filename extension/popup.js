@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.15.0';
+    const VERSION = '1.16.0';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -65,6 +65,7 @@
     let calendarUI = null;
     let glassNavigation = null;
     let datePicker = null;
+    let subjectPicker = null;
     let globalMotion = null;
 
     function normalizeState(input) {
@@ -191,11 +192,11 @@
                         <input type="checkbox" class="hw-checkbox" ${done ? 'checked' : ''}>
                         <span class="subject">${escapeHtml(item.subject)}</span>
                     </label>
-                    <span class="date-badge">📅 ${escapeHtml(item.date)}</span>
+                    <span class="date-badge"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2.3"></rect><path d="M6.5 2.8v3.3M13.5 2.8v3.3M3 8.3h14"></path></svg><span>${escapeHtml(item.date)}</span></span>
                 </div>
                 <div class="content">${escapeHtml(item.content)}</div>
                 ${warning ? `<div class="verify-note">⚠ ${escapeHtml(warning)}</div>` : ''}
-                <div class="footer"><span>⏱️ ${escapeHtml(item.time || '未指定時間')}</span><span>老師：${escapeHtml(item.teacher || '無')}</span></div>`;
+                <div class="footer"><span class="card-meta"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"></circle><path d="M10 6v4.2l2.8 1.8"></path></svg><span>${escapeHtml(item.time || '未指定時間')}</span></span><span class="card-meta card-teacher"><svg class="card-line-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="6.5" r="3"></circle><path d="M4.3 16.5c.4-3.1 2.4-4.8 5.7-4.8s5.3 1.7 5.7 4.8"></path></svg><span>老師：${escapeHtml(item.teacher || '無')}</span></span></div>`;
             const checkbox = card.querySelector('.hw-checkbox');
             checkbox.setAttribute('aria-label', `標記${kind === 'homework' ? '功課' : '提醒'}完成：${item.subject || ''} ${item.date || ''}`);
             checkbox.addEventListener('change', () => {
@@ -350,9 +351,11 @@
         $('profile-x1').value = state.x1;
         $('profile-x2').value = state.x2;
         $('profile-x3').value = state.x3;
+        if (subjectPicker) subjectPicker.refreshAll();
         // Display labels change, but the saved Gp1–Gp6 and subject codes do not.
-        const selections = [state.mathGroup !== 'ALL' ? `Math ${$('profile-math').selectedOptions[0].textContent}` : '',
-            ...['x1', 'x2', 'x3'].map(key => state[key] !== 'ALL' ? `${key.toUpperCase()} ${$(`profile-${key}`).selectedOptions[0].textContent}` : '')].filter(Boolean);
+        const selectedLabel = id => { const input = $(id); return input.options[input.selectedIndex]?.textContent || ''; };
+        const selections = [state.mathGroup !== 'ALL' ? `Math ${selectedLabel('profile-math')}` : '',
+            ...['x1', 'x2', 'x3'].map(key => state[key] !== 'ALL' ? `${key.toUpperCase()} ${selectedLabel(`profile-${key}`)}` : '')].filter(Boolean);
         $('profile-summary-tag').textContent = selections.length ? selections.join(' · ') : '全部組別（未設定）';
         document.querySelectorAll('.date-btn').forEach(button => {
             const active = button.dataset.dateFilter === state.dateFilter;
@@ -568,6 +571,7 @@
 
     function chooseTab(name, focus = false) {
         if (datePicker && datePicker.isOpen()) datePicker.close(false);
+        if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
         const previous = state.activeTab;
         const motion = globalThis.BetterSMSMotion;
         state.activeTab = name; saveState(); renderRecords(); updateAnalysisTimer();
@@ -603,6 +607,7 @@
             panel.removeAttribute('aria-hidden');
         }
         function request(open) {
+            if (!open && subjectPicker) subjectPicker.close(false, true);
             const wasVisible = details.open;
             let from = null;
             if (active && wasVisible) {
@@ -650,6 +655,7 @@
             // Respect an external change to the native details element too.
             if (active) return;
             targetOpen = details.open;
+            if (!targetOpen && subjectPicker) subjectPicker.close(false, true);
             summary.setAttribute('aria-expanded', String(targetOpen));
         });
         return settle;
@@ -802,6 +808,7 @@
         // If enhancement is unsupported, keep the original native fields
         // and continue loading the user's settings and saved records.
         try { if (globalThis.BetterSMSDatePicker) datePicker = globalThis.BetterSMSDatePicker.create(); } catch (_error) { datePicker = null; }
+        try { if (globalThis.BetterSMSSubjectPicker) subjectPicker = globalThis.BetterSMSSubjectPicker.create(); } catch (_error) { subjectPicker = null; }
         try { if (globalThis.BetterSMSGlobalMotion) globalMotion = globalThis.BetterSMSGlobalMotion.create(); } catch (_error) { globalMotion = null; }
         if (globalThis.BetterSMSCalendarUI) {
             calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab,

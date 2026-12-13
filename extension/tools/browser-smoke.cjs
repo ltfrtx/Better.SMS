@@ -14,7 +14,7 @@ const source = path.resolve(process.env.BETTERSMS_EXTENSION || path.join(__dirna
 const manifest = JSON.parse(fs.readFileSync(path.join(source,'manifest.json'),'utf8'));
 const version = manifest.version, versionName = manifest.version_name || version;
 const fixture = fs.readFileSync(path.join(source,'tests/fixtures/sms-synthetic.html'),'utf8');
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1150-smoke-'));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1160-smoke-'));
 const screens = process.env.BETTERSMS_SCREENSHOT_DIR || '';
 const oldExtensions = (process.env.BETTERSMS_OLD_EXTENSIONS || '').split(path.delimiter).filter(Boolean);
 const fixedDate = '2026-10-29';
@@ -32,7 +32,15 @@ function fakeRecords(date) {
     return fixture.replace(/<tbody>[\s\S]*?<\/tbody>/g,()=>[hw,reminders][index++]||'<tbody></tbody>')
         .replaceAll('value="2026-10-29"',`value="${date}"`);
 }
-async function launch(extension, viewport={width:800,height:600}) {
+function fakeGroupRecords(date) {
+    const rows = (kind) => `<tbody>`+['Gp1','Gp2'].map((group,index)=>
+        `<tr><td>29/10/2026</td><td>${index+1}</td><td>Mathematics</td><td>${group} fictional ${kind}</td><td>10 分鐘</td><td>示例老師</td></tr>`
+    ).join('')+`</tbody>`;
+    let index=0;
+    return fixture.replace(/<tbody>[\s\S]*?<\/tbody>/g,()=>[rows('homework'),rows('reminder')][index++]||'<tbody></tbody>')
+        .replaceAll('value="2026-10-29"',`value="${date}"`);
+}
+async function launch(extension, viewport={width:800,height:600}, fixtureType='default') {
     const dir=path.join(scratch,`profile-${++contextNumber}`);
     const context=await chromium.launchPersistentContext(dir,{headless:false,viewport,locale:'zh-HK',timezoneId:'Asia/Hong_Kong',
         args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`,'--no-sandbox',
@@ -42,7 +50,10 @@ async function launch(extension, viewport={width:800,height:600}) {
         if (url.startsWith('chrome-extension:') || url.startsWith('data:')) return route.continue();
         if (!url.startsWith('https://sms.twghlkss.edu.hk/')) return route.abort();
         const request=new URL(url); let body='';
-        if (request.pathname==='/student/records.php') body=fakeRecords(request.searchParams.get('date') || fixedDate);
+        if (request.pathname==='/student/records.php') {
+            const date=request.searchParams.get('date') || fixedDate;
+            body=fixtureType==='groups'?fakeGroupRecords(date):fakeRecords(date);
+        }
         else if (request.pathname==='/student/detention-calendar.php') body=calendar.detention(request.searchParams.get('month'));
         else if (request.pathname==='/student/exam-calendar.php') body=calendar.quiz(request.searchParams.get('month'),{events:[
             {day:2,subject:'English',title:'Fictional quiz',category:'Quiz · Core',author:'Added by EXAMPLE',notes:'Fictional practice'}]});
@@ -212,14 +223,17 @@ async function nestedScroller(page) {
 }
 async function verifyExistingFeatures(page) {
     await chooseStyle(page,'glass','slow');await clickTab(page,'homework');
+    await page.locator('#profile-accordion > summary').scrollIntoViewIfNeeded();
     const menu=await page.evaluate(()=>{
         const summary=document.querySelector('#profile-accordion > summary'),panel=document.querySelector('#profile-menu');
         summary.click();const a=panel.getAnimations().find(animation=>animation.id==='better-sms-profile-menu');
         return {expanded:summary.getAttribute('aria-expanded'),duration:a?.effect.getTiming().duration,interactive:!panel.inert};
     });
     assert.deepEqual(menu,{expanded:'true',duration:520,interactive:true});
-    await page.locator('#profile-math').selectOption('Gp2');await waitSaved(page,{mathGroup:'Gp2'});
-    await page.locator('#profile-math').selectOption('ALL');await waitSaved(page,{mathGroup:'ALL'});
+    await page.locator('#profile-math-glass-trigger').click();
+    await page.locator('#better-sms-subject-options [data-index="2"]').click();await waitSaved(page,{mathGroup:'Gp2'});
+    await page.locator('#profile-math-glass-trigger').click();
+    await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
     await page.locator('#profile-accordion > summary').click();
     await page.locator('#date-accordion > summary').click();
     await page.locator('#date-accordion .date-btn[data-date-filter="TODAY"]').click();
@@ -454,6 +468,32 @@ async function nativePopupProbe(context,worker,regularPage,id) {
         const selected=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>resolve({
             value:document.querySelector('#custom-date').value,hidden:document.querySelector('#better-sms-date-picker').hidden}),450))`});
         assert.ok(!selected.exceptionDetails);assert.equal(selected.result.value.value,date.day);assert.equal(selected.result.value.hidden,true);
+        const readySubject=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>{
+            const d=document.querySelector('#profile-accordion');if(!d.open)d.querySelector('summary').click();
+            setTimeout(()=>{const r=document.querySelector('#profile-math-glass-trigger').getBoundingClientRect();
+                resolve({x:r.left+r.width/2,y:r.top+r.height/2});},650);})`});
+        assert.ok(!readySubject.exceptionDetails);const subjectPoint=readySubject.result.value;
+        async function nativeClick(point){
+            await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x,y:point.y,button:'none'});
+            await command('Input.dispatchMouseEvent',{type:'mousePressed',x:point.x,y:point.y,button:'left',clickCount:1});
+            await command('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x,y:point.y,button:'left',clickCount:1});
+        }
+        await nativeClick(subjectPoint);
+        const subjectOption=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>{
+            const p=document.querySelector('#better-sms-subject-picker'),r=p.querySelector('[data-index="1"]').getBoundingClientRect(),b=p.getBoundingClientRect();
+            resolve({visible:!p.hidden,inside:b.left>=0&&b.top>=0&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1,x:r.left+r.width/2,y:r.top+r.height/2});},450))`});
+        assert.ok(!subjectOption.exceptionDetails);assert.equal(subjectOption.result.value.visible,true);assert.equal(subjectOption.result.value.inside,true);
+        await nativeClick(subjectOption.result.value);
+        const chosen=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>resolve({
+            index:document.querySelector('#profile-math').selectedIndex,hidden:document.querySelector('#better-sms-subject-picker').hidden}),450))`});
+        assert.ok(!chosen.exceptionDetails);assert.deepEqual(chosen.result.value,{index:1,hidden:true});
+        await nativeClick(subjectPoint);
+        const firstOption=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>{
+            const r=document.querySelector('#better-sms-subject-options [data-index="0"]').getBoundingClientRect();resolve({x:r.left+r.width/2,y:r.top+r.height/2});},450))`});
+        assert.ok(!firstOption.exceptionDetails);await nativeClick(firstOption.result.value);
+        const reset=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>resolve({
+            index:document.querySelector('#profile-math').selectedIndex,hidden:document.querySelector('#better-sms-subject-picker').hidden}),450))`});
+        assert.ok(!reset.exceptionDetails);assert.deepEqual(reset.result.value,{index:0,hidden:true});
     }finally{
         await cdp.send('Target.closeTarget',{targetId:target.targetId}).catch(()=>{});await cdp.detach();
     }
@@ -511,7 +551,7 @@ async function mainBrowser() {
         const optical=await opticalProbe(page);
         console.log(`PASS: real capsule edge refraction on synthetic checkerboard (edge ${optical.edge.toFixed(2)}, center ${optical.center.toFixed(2)})`);
         await nativePopupProbe(context,worker,page,id);
-        console.log('PASS: real toolbar action popup, native pointer drag and glass date selection');
+        console.log('PASS: real toolbar action popup, native pointer drag, glass date and subject selection');
         await clickTab(page,'homework');await dragTab(page,'homework','analysis');
         await dragTab(page,'analysis','calendar');await dragTab(page,'calendar','homework');
         console.log('PASS: liquid tab capsule follows pointer, stretches, snaps both directions and remains clickable');
@@ -589,14 +629,17 @@ async function upgradeBrowser(oldExtension,index,style) {
         const item=manager.locator('extensions-item').first();await item.waitFor({state:'attached'});
         const id=await item.getAttribute('id');assert.ok(id);
         const page=await context.newPage();await page.goto(`chrome-extension://${id}/popup.html`);
-        const oldState={...initial,dateFilter:'CUSTOM',customDate:fixedDate,mathGroup:'ALL',viewMode:'stacked',theme:'dark',activeTab:'homework'};
+        const oldState={...initial,dateFilter:'CUSTOM',customDate:fixedDate,mathGroup:'Gp6',x1:'PHY',x2:'CHEM',x3:'ICT',
+            viewMode:'stacked',theme:'dark',activeTab:'homework'};
         if(style){oldState.motionStyle=style;oldState.motionSpeed=style==='fade'?'fast':'slow';}
         else {delete oldState.motionStyle;delete oldState.motionSpeed;}
         await page.evaluate(({oldState,completedId})=>chrome.storage.local.set({savedState:oldState,
             completedHomeworkMap:{[completedId]:true},betterSmsTutorialV1:'done'}),{oldState,completedId});
         await page.reload();await synced(page);
         assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
-        const before=await stored(page);await page.close();
+        const before=await stored(page);
+        for(const key of ['mathGroup','x1','x2','x3']) assert.equal(before.savedState[key],oldState[key]);
+        await page.close();
         fs.cpSync(source,destination,{recursive:true,force:true,filter:file=>!file.split(path.sep).includes('node_modules')});
         await item.locator('#dev-reload-button').click();
         let updated=false;
@@ -610,6 +653,11 @@ async function upgradeBrowser(oldExtension,index,style) {
         const after=await stored(next);
         for(const key of Object.keys(before.savedState||{})) assert.deepEqual(after.savedState[key],before.savedState[key],`upgrade changed ${key}`);
         assert.deepEqual(after.completedHomeworkMap,before.completedHomeworkMap);
+        for(const [key,id] of [['mathGroup','profile-math'],['x1','profile-x1'],['x2','profile-x2'],['x3','profile-x3']]) {
+            assert.equal(await next.locator(`#${id}`).inputValue(),oldState[key]);
+            assert.equal(await next.locator(`#${id}-glass-trigger`).textContent(),
+                await next.locator(`#${id}`).evaluate(el=>el.options[el.selectedIndex].label));
+        }
         assert.equal(await next.locator('#hw-list .hw-checkbox').first().isChecked(),true);
         const savedStyle=before.savedState?.motionStyle;
         assert.equal(await next.locator('#motion-style').inputValue(),savedStyle==='book'?'glass':savedStyle||'slide');
@@ -625,13 +673,215 @@ async function upgradeBrowser(oldExtension,index,style) {
         console.log(`PASS: same-ID update ${oldVersion} → ${version}, ${style||'legacy default'}, settings and completion retained`);
     }finally{await close(context);}
 }
+async function subjectAndCardsProbe(viewport={width:800,height:600}) {
+    const context=await launch(source,viewport), errors=[];
+    try {
+        const worker=await workerFor(context),id=new URL(worker.url()).host;await seedWorker(worker);
+        const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+        await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
+        // Replace only labels in this isolated test profile; values and order remain untouched.
+        // This guarantees that neither screenshots nor test failures show real option labels.
+        await page.evaluate(()=>{
+            for(const id of ['profile-math','profile-x1','profile-x2','profile-x3']){
+                const select=document.getElementById(id);
+                [...select.options].forEach((option,index)=>{option.textContent=index===0?'全部（虛構）':`虛構選項 ${index}`;});
+                select.dispatchEvent(new Event('change',{bubbles:true}));
+            }
+        });
+        await waitSaved(page,{mathGroup:'ALL',x1:'ALL',x2:'ALL',x3:'ALL'});
+        await clickTab(page,'homework');
+        const cards=page.locator('#hw-list .hw-card');await cards.first().waitFor({state:'visible'});
+        assert.equal(await cards.count(),2);
+        const finished=cards.first(),unfinished=cards.nth(1);
+        assert.equal(await finished.locator('.hw-checkbox').isChecked(),true);
+        const completeStyle=await finished.evaluate(el=>({opacity:getComputedStyle(el).opacity,
+            content:getComputedStyle(el.querySelector('.content')).textDecorationLine,
+            subject:getComputedStyle(el.querySelector('.subject')).textDecorationLine,
+            checkbox:el.querySelector('.hw-checkbox').checked}));
+        assert.deepEqual(completeStyle,{opacity:'1',content:'none',subject:'none',checkbox:true});
+        assert.equal(await unfinished.locator('.card-line-icon').count(),3);
+        const pendingStyle=await unfinished.evaluate(el=>({background:getComputedStyle(el).backgroundImage,
+            radius:getComputedStyle(el).borderTopLeftRadius,filter:getComputedStyle(el).backdropFilter}));
+        assert.match(pendingStyle.background,/gradient/);assert.match(pendingStyle.filter,/blur/);
+        if(screens){fs.mkdirSync(screens,{recursive:true});await finished.screenshot({path:path.join(screens,'fictional-card-completed-light.png')});
+            await unfinished.screenshot({path:path.join(screens,'fictional-card-pending-light.png')});}
+        await unfinished.locator('.content').evaluate(el=>{el.textContent='Fictional long description '.repeat(45);});
+        const long=await unfinished.locator('.content').evaluate(el=>({wide:el.scrollWidth<=el.clientWidth+1,
+            high:el.scrollHeight<=el.clientHeight+1,lines:el.getBoundingClientRect().height>40}));
+        assert.deepEqual(long,{wide:true,high:true,lines:true});
+        await finished.locator('.hw-checkbox').uncheck();
+        await page.waitForFunction(id=>new Promise(resolve=>chrome.storage.local.get('completedHomeworkMap',data=>resolve(!data.completedHomeworkMap?.[id]))),completedId);
+        await finished.locator('.hw-checkbox').check();
+        await page.waitForFunction(id=>new Promise(resolve=>chrome.storage.local.get('completedHomeworkMap',data=>resolve(data.completedHomeworkMap?.[id]===true))),completedId);
+        await clickTab(page,'reminders');const reminder=page.locator('#reminder-list .hw-card').first();await reminder.waitFor({state:'visible'});
+        const reminderStyle=await reminder.evaluate(el=>({background:getComputedStyle(el).backgroundImage,
+            radius:getComputedStyle(el).borderTopLeftRadius,filter:getComputedStyle(el).backdropFilter}));
+        assert.deepEqual(reminderStyle,pendingStyle);assert.equal(await reminder.locator('.card-line-icon').count(),3);
+        await reminder.locator('.hw-checkbox').check();
+        assert.equal(await reminder.evaluate(el=>getComputedStyle(el.querySelector('.content')).textDecorationLine),'none');
+        await reminder.locator('.hw-checkbox').uncheck();
+        await clickTab(page,'homework');
+
+        await chooseStyle(page,'glass','slow');
+        const summary=page.locator('#profile-accordion > summary');await summary.scrollIntoViewIfNeeded();await summary.click();
+        const profile=page.locator('#profile-menu');await profile.waitFor({state:'visible'});
+        await page.waitForTimeout(550);
+        assert.match(await profile.evaluate(el=>getComputedStyle(el).backdropFilter),/blur/);
+        const math=page.locator('#profile-math-glass-trigger');assert.equal(await page.locator('#profile-math').isHidden(),true);
+        assert.equal(await math.getAttribute('role'),'combobox');
+        const opening=await page.evaluate(()=>{document.querySelector('#profile-math-glass-trigger').click();
+            const panel=document.querySelector('#better-sms-subject-picker');const a=panel.getAnimations().find(x=>x.id==='better-sms-ui-subject-picker');
+            return {visible:!panel.hidden,duration:a?.effect.getTiming().duration};});
+        assert.deepEqual(opening,{visible:true,duration:406});
+        const popup=page.locator('#better-sms-subject-picker');await popup.waitFor({state:'visible'});
+        const popupBox=await popup.boundingBox(),rootBox=await page.locator('html').boundingBox();
+        assert.ok(popupBox.x>=0&&popupBox.y>=0&&popupBox.x+popupBox.width<=rootBox.width+1&&popupBox.y+popupBox.height<=rootBox.height+1);
+        assert.equal(await page.locator('#better-sms-subject-options').getAttribute('role'),'listbox');
+        await page.keyboard.press('ArrowDown');assert.equal(await math.getAttribute('aria-activedescendant'),'better-sms-subject-option-1');
+        await page.keyboard.press('Enter');await waitSaved(page,{mathGroup:'Gp1'});
+        assert.equal(await page.locator('#profile-math').inputValue(),'Gp1');assert.equal(await math.getAttribute('aria-expanded'),'false');
+        await math.click();await page.keyboard.press('End');await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#profile-math').inputValue(),'Gp1');assert.equal(await profile.isVisible(),true);
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'profile-math-glass-trigger');
+        await math.click();await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{mathGroup:'ALL'});
+        // Immediate reversals must not leave a stale closing animation hiding
+        // the newly opened picker or change any of the selected values.
+        await page.evaluate(()=>{
+            const first=document.querySelector('#profile-x1-glass-trigger'),second=document.querySelector('#profile-x2-glass-trigger');
+            for(let n=0;n<5;n++){first.click();first.click();second.click();}
+            first.click();
+        });
+        await page.waitForTimeout(550);
+        assert.equal(await page.locator('#profile-x1-glass-trigger').getAttribute('aria-expanded'),'true');
+        assert.equal(await page.locator('#profile-x2-glass-trigger').getAttribute('aria-expanded'),'false');
+        assert.equal(await popup.isVisible(),true);assert.equal(await page.locator('#profile-x1').inputValue(),'ALL');
+        await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});
+        for(const key of ['x1','x2','x3']){
+            const trigger=page.locator(`#profile-${key}-glass-trigger`);await trigger.click();
+            await page.locator('#better-sms-subject-options [data-index="1"]').click();
+            await page.waitForFunction(key=>new Promise(resolve=>chrome.storage.local.get('savedState',data=>resolve(
+                data.savedState?.[key]===document.querySelector(`#profile-${key}`).value))),key);
+            assert.equal(await page.locator(`#profile-${key}`).evaluate(el=>el.selectedIndex),1);
+            await trigger.click();await page.locator('#better-sms-subject-options [data-index="0"]').click();await waitSaved(page,{[key]:'ALL'});
+        }
+        const trigger=page.locator('#profile-x1-glass-trigger');await trigger.click();await popup.waitFor({state:'visible'});
+        await page.waitForTimeout(450);
+        if(screens){await profile.screenshot({path:path.join(screens,'fictional-subject-panel-light.png')});
+            await popup.screenshot({path:path.join(screens,'fictional-subject-options-light.png')});
+            await page.screenshot({path:path.join(screens,'fictional-full-light.png')});}
+        await summary.click();await popup.waitFor({state:'hidden'});assert.equal(await summary.getAttribute('aria-expanded'),'false');
+        await chooseStyle(page,'off','slow');await summary.scrollIntoViewIfNeeded();await summary.click();
+        const off=await page.evaluate(()=>{const trigger=document.querySelector('#profile-x2-glass-trigger');trigger.click();
+            return {panel:document.querySelector('#better-sms-subject-picker').getAnimations().some(a=>a.id==='better-sms-ui-subject-picker'),
+                click:trigger.getAnimations().some(a=>a.id==='better-sms-click')};});
+        assert.deepEqual(off,{panel:false,click:false});await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await summary.click();
+        for(const [speed,duration] of [['normal',250],['fast',140]]) {
+            await chooseStyle(page,'glass',speed);await summary.scrollIntoViewIfNeeded();await summary.click();
+            const actual=await page.evaluate(()=>{document.querySelector('#profile-x2-glass-trigger').click();
+                return document.querySelector('#better-sms-subject-picker').getAnimations().find(a=>a.id==='better-sms-ui-subject-picker')?.effect.getTiming().duration;});
+            assert.equal(actual,duration);await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await summary.click();
+        }
+        await chooseStyle(page,'glass','fast');await page.emulateMedia({reducedMotion:'reduce'});
+        await summary.scrollIntoViewIfNeeded();await summary.click();
+        const reduced=await page.evaluate(()=>{document.querySelector('#profile-x2-glass-trigger').click();
+            return document.querySelector('#better-sms-subject-picker').getAnimations().some(a=>a.id==='better-sms-ui-subject-picker');});
+        assert.equal(reduced,false);await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await summary.click();
+        await page.emulateMedia({reducedMotion:'no-preference'});
+        await settings(page);await page.locator('input[name="theme"][value="dark"]').check();await closeSettings(page);
+        await clickTab(page,'homework');const darkCard=page.locator('#hw-list .hw-card').first();
+        if(screens)await darkCard.screenshot({path:path.join(screens,'fictional-card-completed-dark.png')});
+        await summary.scrollIntoViewIfNeeded();await summary.click();await trigger.click();await popup.waitFor({state:'visible'});await page.waitForTimeout(220);
+        if(screens)await popup.screenshot({path:path.join(screens,'fictional-subject-options-dark.png')});
+        const media=await context.newCDPSession(page);
+        await media.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});
+        const opaque=await page.evaluate(()=>({supported:matchMedia('(prefers-reduced-transparency: reduce)').matches,
+            popup:getComputedStyle(document.querySelector('#better-sms-subject-picker')).backdropFilter,
+            card:getComputedStyle(document.querySelector('#hw-list .hw-card')).backdropFilter,
+            background:getComputedStyle(document.querySelector('#better-sms-subject-picker')).backgroundImage}));
+        assert.equal(opaque.supported,true);assert.equal(opaque.popup,'none');assert.equal(opaque.card,'none');assert.equal(opaque.background,'none');
+        await media.send('Emulation.setEmulatedMedia',{features:[]});await media.detach();
+        await page.emulateMedia({forcedColors:'active'});
+        const high=await popup.evaluate(el=>({filter:getComputedStyle(el).backdropFilter,
+            bg:getComputedStyle(el).backgroundColor,color:getComputedStyle(el).color}));
+        assert.equal(high.filter,'none');assert.notEqual(high.bg,high.color);
+        await page.emulateMedia({forcedColors:'none'});await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await summary.click();
+        await page.setViewportSize({width:320,height:480});await page.waitForTimeout(250);
+        await summary.scrollIntoViewIfNeeded();await summary.click();await profile.waitFor({state:'visible'});
+        assert.equal(await page.locator('#profile-menu .profile-grid').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
+        await trigger.scrollIntoViewIfNeeded();await trigger.click();await popup.waitFor({state:'visible'});
+        const small=await popup.boundingBox();assert.ok(small.x>=0&&small.y>=0&&small.x+small.width<=320+1&&small.y+small.height<=480+1);
+        await page.keyboard.press('Escape');await popup.waitFor({state:'hidden'});await summary.click();
+        const end=await stored(page);assert.equal(end.savedState.futureFlag,'fictional-kept');assert.equal(end.completedHomeworkMap[completedId],true);
+        assert.deepEqual(errors,[]);
+        console.log('PASS: glass subjects and cards, keyboard, original values, both completion states, themes, motion and constrained layout');
+    }finally{await close(context);}
+}
+
+async function subjectFilteringProbe() {
+    const context=await launch(source,{width:800,height:600},'groups');
+    try {
+        const worker=await workerFor(context),id=new URL(worker.url()).host;await seedWorker(worker);
+        const page=await context.newPage();await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
+        await clickTab(page,'homework');
+        const homework=page.locator('#hw-list'),reminders=page.locator('#reminder-list');
+        async function visibleContent(own,hidden) {
+            for (const list of [homework,reminders]) {
+                const text=await list.textContent();assert.match(text,new RegExp(`${own} fictional`));
+                assert.doesNotMatch(text,new RegExp(`${hidden} fictional`));
+            }
+        }
+        const summary=page.locator('#profile-accordion > summary');await summary.scrollIntoViewIfNeeded();await summary.click();
+        const trigger=page.locator('#profile-math-glass-trigger');
+        async function choose(index,value) {
+            await trigger.click();await page.locator(`#better-sms-subject-options [data-index="${index}"]`).click();
+            await waitSaved(page,{mathGroup:value});
+        }
+        assert.match(await homework.textContent(),/Gp1 fictional/);assert.match(await homework.textContent(),/Gp2 fictional/);
+        await choose(1,'Gp1');await visibleContent('Gp1','Gp2');await summary.click();
+        await homework.locator('.hw-checkbox').check();
+        const afterCheck=await stored(page);assert.ok(Object.values(afterCheck.completedHomeworkMap).includes(true));
+        await summary.click();await choose(2,'Gp2');await visibleContent('Gp2','Gp1');
+        await choose(1,'Gp1');await visibleContent('Gp1','Gp2');
+        assert.equal(await homework.locator('.hw-checkbox').isChecked(),true);
+        await choose(0,'ALL');assert.match(await homework.textContent(),/Gp1 fictional/);assert.match(await homework.textContent(),/Gp2 fictional/);
+        const after=await stored(page);assert.deepEqual(after.completedHomeworkMap,afterCheck.completedHomeworkMap);
+        console.log('PASS: glass subject filtering works for homework and reminders and retains hidden completion');
+    }finally{await close(context);}
+}
+
+async function subjectTinyProbe() {
+    const context=await launch(source,{width:240,height:240});
+    try {
+        const worker=await workerFor(context),id=new URL(worker.url()).host;await seedWorker(worker);
+        const page=await context.newPage();await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
+        await page.waitForFunction(()=>document.documentElement.classList.contains('constrained-screen'));
+        await page.evaluate(()=>{for(const id of ['profile-math','profile-x1','profile-x2','profile-x3']){
+            const select=document.getElementById(id);[...select.options].forEach((option,index)=>{option.textContent=index?'虛構選項 '+index:'全部（虛構）';});
+            select.dispatchEvent(new Event('change',{bubbles:true}));
+        }});
+        const summary=page.locator('#profile-accordion > summary');await summary.scrollIntoViewIfNeeded();await summary.click();
+        const trigger=page.locator('#profile-x3-glass-trigger');await trigger.scrollIntoViewIfNeeded();await trigger.click();
+        const popup=page.locator('#better-sms-subject-picker');await popup.waitFor({state:'visible'});
+        const r=await popup.boundingBox();assert.ok(r.x>=0&&r.y>=0&&r.x+r.width<=241&&r.y+r.height<=241);
+        await page.keyboard.press('End');await page.keyboard.press('Enter');
+        await page.waitForFunction(()=>document.querySelector('#profile-x3').selectedIndex>0);
+        assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+        console.log('PASS: 240×240 subject picker, scrolling and keyboard selection');
+    }finally{await close(context);}
+}
 (async()=>{
     try{
+        if (process.env.BETTERSMS_FILTER_ONLY === '1') { await subjectFilteringProbe(); return; }
+        if (process.env.BETTERSMS_SUBJECT_TINY === '1') { await subjectTinyProbe(); return; }
+        if (process.env.BETTERSMS_SUBJECT_ONLY === '1') { await subjectAndCardsProbe(); return; }
         if (process.env.BETTERSMS_TINY_ONLY === '1') { await tinyViewport(); return; }
-        await mainBrowser();await tinyViewport();let index=0;
+        if (process.env.BETTERSMS_UPGRADE_ONLY !== '1') {
+            await mainBrowser();await subjectAndCardsProbe();await subjectFilteringProbe();await subjectTinyProbe();await tinyViewport();
+        }
+        let index=0;
         for(const old of oldExtensions){
             const v=JSON.parse(fs.readFileSync(path.join(old,'manifest.json'),'utf8')).version;
-            const cases=v==='1.14.0'?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
+            const cases=['1.14.0','1.15.0'].includes(v)?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
                 ['1.13.0','1.13.1'].includes(v)?['book']:[null];
             for(const style of cases)await upgradeBrowser(old,++index,style);
         }

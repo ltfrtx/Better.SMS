@@ -79,3 +79,14 @@ test('enabling reduced motion cancels new owned UI animations, not unrelated ani
     assert.equal(ui.canceled,true);assert.equal(unrelated.canceled,false);
     app.global.destroy();app.dom.window.close();
 });
+
+test('turning motion off cancels new glass feedback but not the old button feedback', () => {
+    const app=setup(),{w,d}=app;
+    const newer=d.createElement('button');newer.className='glass-subject-trigger';d.body.append(newer);
+    const older=d.createElement('button');d.body.append(older);
+    const make=(id,target)=>({id,effect:{target},canceled:false,cancel(){this.canceled=true;}});
+    const one=make('better-sms-ui-subject-picker',newer),two=make('better-sms-click',newer),three=make('better-sms-click',older);
+    d.getAnimations=()=>[one,two,three];w.BetterSMSMotion.cancelUIAnimations();
+    assert.equal(one.canceled,true);assert.equal(two.canceled,true);assert.equal(three.canceled,false);
+    app.global.destroy();app.dom.window.close();
+});

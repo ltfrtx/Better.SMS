@@ -93,3 +93,13 @@ test('existing button feedback follows the shared speed and still respects reduc
     reduce=true;w.document.querySelector('#b').click();assert.equal(observed.length,4);
     dom.window.close();
 });
+
+test('off disables new glass-control feedback while retaining the original button feedback', () => {
+    const dom=new JSDOM('<button id="legacy">Existing</button><button class="glass-subject-trigger">Subject</button><button class="glass-subject-option">Option</button><button class="glass-date-trigger">Date</button><div id="better-sms-date-picker"><button>Day</button></div>',{runScripts:'outside-only'});
+    const w=dom.window,observed=[];w.matchMedia=()=>({matches:false});w.Element.prototype.getAnimations=()=>[];
+    w.Element.prototype.animate=function(){observed.push(this.id||this.className||'picker-day');return {id:''};};
+    w.eval(fs.readFileSync(path.join(root,'ui-feedback.js'),'utf8'));w.document.documentElement.dataset.motionStyle='off';
+    w.document.querySelectorAll('button').forEach(button=>button.click());
+    assert.deepEqual(observed,['legacy']);
+    dom.window.close();
+});

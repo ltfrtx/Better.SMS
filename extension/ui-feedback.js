@@ -6,6 +6,10 @@
         const target = event.target instanceof Element ? event.target.closest('button') : null;
         if (!target || target.matches(':disabled') || typeof target.animate !== 'function') return;
         if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        // The old buttons keep their original feedback when page transitions
+        // are off; newly added glass picker controls must not add motion then.
+        if (document.documentElement.dataset.motionStyle === 'off' &&
+            target.matches('.glass-subject-trigger, .glass-subject-option, .glass-date-trigger, #better-sms-date-picker button')) return;
 
         // Cancel only our own prior click animation, never the app's transitions.
         if (typeof target.getAnimations === 'function') {

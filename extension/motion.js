@@ -83,8 +83,12 @@
     }
     function cancelUIAnimations() {
         if (!root.document || typeof root.document.getAnimations !== 'function') return;
-        root.document.getAnimations().filter(animation => typeof animation.id === 'string' && animation.id.startsWith('better-sms-ui-'))
-            .forEach(animation => animation.cancel());
+        root.document.getAnimations().filter(animation => {
+            if (typeof animation.id === 'string' && animation.id.startsWith('better-sms-ui-')) return true;
+            const target = animation.effect && animation.effect.target;
+            return animation.id === 'better-sms-click' && target && typeof target.matches === 'function' &&
+                target.matches('.glass-subject-trigger, .glass-subject-option, .glass-date-trigger, #better-sms-date-picker button');
+        }).forEach(animation => animation.cancel());
     }
     function play(element, options = {}) {
         const id = options.id || 'better-sms-tab';
