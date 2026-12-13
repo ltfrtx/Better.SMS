@@ -14,7 +14,7 @@ const source = path.resolve(process.env.BETTERSMS_EXTENSION || path.join(__dirna
 const manifest = JSON.parse(fs.readFileSync(path.join(source,'manifest.json'),'utf8'));
 const version = manifest.version, versionName = manifest.version_name || version;
 const fixture = fs.readFileSync(path.join(source,'tests/fixtures/sms-synthetic.html'),'utf8');
-const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1140-smoke-'));
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'bettersms-1150-smoke-'));
 const screens = process.env.BETTERSMS_SCREENSHOT_DIR || '';
 const oldExtensions = (process.env.BETTERSMS_OLD_EXTENSIONS || '').split(path.delimiter).filter(Boolean);
 const fixedDate = '2026-10-29';
@@ -58,8 +58,17 @@ async function launch(extension, viewport={width:800,height:600}) {
 }
 async function close(context) {await context.close();fs.rmSync(context.__profile,{recursive:true,force:true});}
 async function workerFor(context) {return context.serviceWorkers()[0] || await context.waitForEvent('serviceworker',{timeout:15000});}
-async function settings(page) {if(await page.locator('#settings-panel').isHidden()) await page.locator('#settings-button').click();}
-async function closeSettings(page) {if(await page.locator('#settings-panel').isVisible()) await page.locator('#settings-close').click();}
+async function settings(page) {
+    const panel=page.locator('#settings-panel');
+    if(await panel.getAttribute('data-closing')==='true') await panel.waitFor({state:'hidden'});
+    if(await panel.isHidden()) await page.locator('#settings-button').click();
+    await panel.waitFor({state:'visible'});
+}
+async function closeSettings(page) {
+    const panel=page.locator('#settings-panel');
+    if(await panel.isVisible() && await panel.getAttribute('data-closing')!=='true') await page.locator('#settings-close').click();
+    await panel.waitFor({state:'hidden'});
+}
 async function synced(page) {await page.locator('#sync-status.synced').waitFor({state:'visible',timeout:15000});}
 async function stored(page) {return page.evaluate(()=>new Promise(resolve=>chrome.storage.local.get(null,resolve)));}
 async function waitSaved(page, fields) {
@@ -235,6 +244,153 @@ async function verifyExistingFeatures(page) {
     assert.equal(await page.locator('#tutorial-layer').isHidden(),true);
     await clickTab(page,'homework');assert.equal(await page.locator('#hw-list .hw-checkbox').first().isChecked(),true);
 }
+async function pickerScreenshot(page,label) {
+    if (!screens) return;
+    fs.mkdirSync(screens,{recursive:true});
+    // Capture only the fictional date picker, never a user-provided image or real record.
+    await page.locator('#better-sms-date-picker').screenshot({path:path.join(screens,`${label}.png`)});
+}
+async function pickerBounds(page) {
+    const box=await page.locator('#better-sms-date-picker').boundingBox();
+    const viewport=page.viewportSize();
+    assert.ok(box && box.x>=0 && box.y>=0 && box.x+box.width<=viewport.width+1 && box.y+box.height<=viewport.height+1,
+        `date picker escapes the viewport: ${JSON.stringify({box,viewport})}`);
+}
+async function checkPickerAndGlobalMotion(page) {
+    await chooseStyle(page,'glass','slow');await clickTab(page,'homework');
+    const details=page.locator('#date-accordion');
+    if (await details.evaluate(el=>el.open)) await details.locator('summary').click();
+    await page.waitForTimeout(550);
+    const disclosure=await page.evaluate(()=>{
+        document.querySelector('#date-accordion > summary').click();
+        const el=document.querySelector('#date-accordion .date-content'),a=el.getAnimations().find(a=>a.id==='better-sms-ui-disclosure');
+        return {open:document.querySelector('#date-accordion').open,duration:a?.effect.getTiming().duration};
+    });
+    assert.deepEqual(disclosure,{open:true,duration:520});
+    const rapid=await page.evaluate(()=>{const summary=document.querySelector('#date-accordion > summary');summary.click();summary.click();
+        const d=document.querySelector('#date-accordion');return {target:d.dataset.uiOpen,expanded:summary.getAttribute('aria-expanded')};});
+    assert.deepEqual(rapid,{target:'true',expanded:'true'});await page.waitForTimeout(550);
+    assert.equal(await details.evaluate(el=>el.open),true);
+    assert.equal(await page.locator('#date-accordion .date-content').evaluate(el=>el.hasAttribute('inert')),false);
+    const picker=page.locator('#better-sms-date-picker'), trigger=page.locator('#custom-date-picker-trigger');
+    assert.equal(await page.locator('#custom-date').isHidden(),true);
+    await trigger.scrollIntoViewIfNeeded();
+    const opening=await page.evaluate(()=>{
+        document.querySelector('#custom-date-picker-trigger').click();
+        const p=document.querySelector('#better-sms-date-picker'),a=p.getAnimations().find(a=>a.id==='better-sms-ui-date-picker');
+        return {open:!p.hidden,duration:a?.effect.getTiming().duration,filter:getComputedStyle(p).backdropFilter};
+    });
+    assert.equal(opening.open,true);assert.equal(opening.duration,406);assert.match(opening.filter,/blur/);
+    await page.waitForTimeout(450);await pickerBounds(page);await pickerScreenshot(page,'picker-wide-light');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.date),'2026-10-29');
+    await page.keyboard.press('ArrowRight');assert.equal(await page.evaluate(()=>document.activeElement.dataset.date),'2026-10-30');
+    await page.keyboard.press('Escape');await picker.waitFor({state:'hidden'});
+    assert.equal(await page.locator('#custom-date').inputValue(),'');assert.equal(await page.evaluate(()=>document.activeElement.id),'custom-date-picker-trigger');
+    await trigger.click();await picker.locator('[data-action="choose-month"]').click();
+    const year=picker.locator('.glass-picker-year');await year.fill('2024');
+    // Clicking a month directly after typing must work on the first click.
+    await picker.locator('[data-month="2"]').click();
+    assert.equal(await picker.locator('[data-date="2024-02-29"]').count(),1);
+    await picker.locator('[data-date="2024-02-29"]').click();await picker.waitFor({state:'hidden'});
+    assert.equal(await page.locator('#custom-date').inputValue(),'2024-02-29');
+    assert.match(await trigger.textContent(),/2024年2月29日/);
+    assert.equal((await stored(page)).savedState.dateFilter,'ALL','date selection applied a filter before confirmation');
+    await page.locator('#apply-custom-date').click();await waitSaved(page,{dateFilter:'CUSTOM',customDate:'2024-02-29'});
+    assert.equal(await page.locator('#analysis-custom-date').inputValue(),'2024-02-29');
+    assert.match(await page.locator('#analysis-custom-date-picker-trigger').textContent(),/2024年2月29日/);
+    await clickTab(page,'analysis');await page.locator('#analysis-date-accordion > summary').click();
+    await page.locator('#analysis-custom-date-picker-trigger').click();
+    await picker.locator('[data-action="clear"]').click();await picker.waitFor({state:'hidden'});
+    assert.equal(await page.locator('#analysis-custom-date').inputValue(),'');
+    assert.equal((await stored(page)).savedState.customDate,'2024-02-29');
+    await clickTab(page,'homework');
+    await page.locator('#date-accordion .date-btn[data-date-filter="ALL"]').click();await waitSaved(page,{dateFilter:'ALL'});
+    await clickTab(page,'calendar');await page.locator('#calendar-content .calendar-grid').waitFor({state:'visible',timeout:15000});
+    const slider=await page.evaluate(async()=>{
+        const bar=document.querySelector('.calendar-mode'), before=getComputedStyle(bar,'::before').transform;
+        document.querySelector('#calendar-quiz').click();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const transitions=bar.getAnimations({subtree:true}).filter(a=>a.constructor.name==='CSSTransition').map(a=>({property:a.transitionProperty,duration:a.effect.getTiming().duration}));
+        return {before,mode:bar.dataset.mode,transitions};
+    });
+    assert.equal(slider.mode,'quiz');assert.ok(slider.transitions.some(a=>a.property==='transform'&&a.duration===520),JSON.stringify(slider));
+    await page.waitForFunction(()=>document.querySelector('#calendar-content').getAnimations().some(a=>a.id==='better-sms-ui-calendar-content'),null,{timeout:10000});
+    await page.waitForTimeout(560);
+    const afterTransform=await page.locator('.calendar-mode').evaluate(el=>getComputedStyle(el,'::before').transform);
+    assert.notEqual(afterTransform,slider.before);
+    await page.locator('#calendar-content .calendar-event-button').first().waitFor({state:'visible',timeout:15000});
+    const dialog=await page.evaluate(()=>{document.querySelector('#calendar-content .calendar-event-button').click();
+        const d=document.querySelector('#calendar-dialog'),a=d.getAnimations().find(a=>a.id==='better-sms-ui-calendar-dialog');
+        return {open:d.open,duration:a?.effect.getTiming().duration};});
+    assert.deepEqual(dialog,{open:true,duration:416});
+    await page.locator('#calendar-dialog-close').click();await page.locator('#calendar-dialog').waitFor({state:'hidden'});
+    await page.locator('#calendar-month-picker-trigger').click();await picker.waitFor({state:'visible'});
+    assert.equal(await picker.getAttribute('aria-label'),'選擇月份');assert.equal(await picker.locator('[data-month]').count(),12);
+    await pickerScreenshot(page,'picker-month-light');
+    await picker.locator('[data-month="12"]').click();await picker.waitFor({state:'hidden'});
+    await page.waitForFunction(()=>document.querySelector('#calendar-month').value==='2026-12');
+    assert.match(await page.locator('#calendar-month-picker-trigger').textContent(),/2026年12月/);
+    await page.locator('#calendar-content .calendar-grid').waitFor({state:'visible',timeout:15000});
+    await settings(page);const from=page.locator('#fetch-from-date-picker-trigger');await from.scrollIntoViewIfNeeded();await from.click();
+    await picker.waitFor({state:'visible'});await picker.locator('[data-action="choose-month"]').click();
+    assert.equal(await page.locator('#settings-panel').isVisible(),true,'portal click dismissed settings');
+    await page.keyboard.press('Escape');await picker.waitFor({state:'hidden'});
+    assert.equal(await page.locator('#settings-panel').isVisible(),true,'Escape should close only the picker first');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'fetch-from-date-picker-trigger');
+    await from.click();await picker.locator('[data-action="today"]').click();await picker.waitFor({state:'hidden'});
+    assert.equal(await page.locator('#fetch-from-date').inputValue(),'2026-10-29');
+    await page.locator('#apply-from-date').click();await waitSaved(page,{fromDate:'2026-10-29'});
+    await page.locator('#sync-status.synced').waitFor({state:'visible',timeout:15000});
+    await page.locator('input[name="theme"][value="dark"]').check();await closeSettings(page);
+    await page.setViewportSize({width:320,height:480});await clickTab(page,'homework');
+    await trigger.scrollIntoViewIfNeeded();await trigger.click();await page.waitForTimeout(430);await pickerBounds(page);
+    await pickerScreenshot(page,'picker-narrow-dark');
+    await page.emulateMedia({forcedColors:'active'});
+    const contrast=await picker.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,color:getComputedStyle(el).color,filter:getComputedStyle(el).backdropFilter}));
+    assert.notEqual(contrast.bg,contrast.color);assert.equal(contrast.filter,'none');
+    await page.emulateMedia({forcedColors:'none'});await page.keyboard.press('Escape');await picker.waitFor({state:'hidden'});
+    const closing=await page.evaluate(()=>{document.querySelector('#date-accordion > summary').click();
+        return document.querySelector('#date-accordion .date-content').getAnimations().some(a=>a.id==='better-sms-ui-disclosure');});
+    assert.equal(closing,true);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(()=>!document.querySelector('#date-accordion').open);
+    assert.equal(await page.locator('#date-accordion .date-content').evaluate(el=>el.hasAttribute('inert')),false);
+    // CSS custom-property specificity must not let slow/fast override the OS setting.
+    const reducedDurations=await page.evaluate(()=>{
+        const root=document.documentElement, prior=root.dataset.motionSpeed, result={};
+        for(const speed of ['slow','normal','fast']){
+            root.dataset.motionSpeed=speed;
+            result[speed]={duration:getComputedStyle(root).getPropertyValue('--ui-duration').trim(),
+                short:getComputedStyle(root).getPropertyValue('--ui-short-duration').trim(),
+                summary:getComputedStyle(document.querySelector('#date-accordion > summary')).transitionDuration};
+        }
+        root.dataset.motionSpeed=prior;return result;
+    });
+    for(const value of Object.values(reducedDurations)){
+        assert.equal(value.duration,'0ms');assert.equal(value.short,'0ms');
+        // The pre-existing global accessibility rule uses 0.001ms rather than
+        // exactly zero to let CSS finish immediately; either is effectively off.
+        assert.ok(value.summary.split(',').every(duration=>parseFloat(duration)<=0.00001),value.summary);
+    }
+    await page.locator('#date-accordion > summary').click();await trigger.click();
+    const reduced=await picker.evaluate(el=>el.getAnimations().some(a=>a.id.startsWith('better-sms-ui-')));
+    assert.equal(reduced,false);await page.keyboard.press('Escape');await picker.waitFor({state:'hidden'});
+    await page.emulateMedia({reducedMotion:'no-preference'});await page.setViewportSize({width:800,height:600});
+    await chooseStyle(page,'off','slow');await clickTab(page,'homework');
+    const off=await page.evaluate(()=>{
+        const details=document.querySelector('#date-accordion');
+        if (details.open) details.querySelector('summary').click();
+        details.querySelector('summary').click();document.querySelector('#custom-date-picker-trigger').click();
+        return {expanded:details.open,picker:!document.querySelector('#better-sms-date-picker').hidden,
+            animations:document.getAnimations().filter(a=>a.id.startsWith('better-sms-ui-')).length,
+            duration:getComputedStyle(document.documentElement).getPropertyValue('--ui-duration').trim(),
+            short:getComputedStyle(document.documentElement).getPropertyValue('--ui-short-duration').trim()};
+    });
+    assert.equal(off.expanded,true);assert.equal(off.picker,true);assert.equal(off.animations,0);
+    assert.equal(off.duration,'0ms');assert.equal(off.short,'0ms');
+    await page.keyboard.press('Escape');await picker.waitFor({state:'hidden'});
+    console.log('PASS: glass date/month pickers, leap year, keyboard, settings, calendar motion, speed, off and accessibility');
+}
 async function nativePopupProbe(context,worker,regularPage,id) {
     const cdp=await context.newCDPSession(regularPage),previous=new Set((await cdp.send('Target.getTargets')).targetInfos.map(t=>t.targetId));
     await worker.evaluate(()=>chrome.action.openPopup());
@@ -278,16 +434,69 @@ async function nativePopupProbe(context,worker,regularPage,id) {
                 hit:!!document.elementFromPoint(tab.left+tab.width/2,tab.top+tab.height/2)?.closest('#list-tabs')});},700))`});
         assert.ok(!checked.exceptionDetails);assert.equal(checked.result.value.selected,'true');
         assert.ok(checked.result.value.delta<2);assert.equal(checked.result.value.hit,true);
+        const prepare=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>{
+            document.querySelector('#tab-homework').click();const d=document.querySelector('#date-accordion');
+            if(!d.open)d.querySelector('summary').click();setTimeout(()=>{const r=document.querySelector('#custom-date-picker-trigger').getBoundingClientRect();
+            resolve({x:r.left+r.width/2,y:r.top+r.height/2});},650);})`});
+        assert.ok(!prepare.exceptionDetails);const pos=prepare.result.value;
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:pos.x,y:pos.y,button:'none'});
+        await command('Input.dispatchMouseEvent',{type:'mousePressed',x:pos.x,y:pos.y,button:'left',clickCount:1});
+        await command('Input.dispatchMouseEvent',{type:'mouseReleased',x:pos.x,y:pos.y,button:'left',clickCount:1});
+        const opened=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>{
+            const p=document.querySelector('#better-sms-date-picker'),day=p.querySelector('.glass-picker-day:not(:disabled)'),r=day.getBoundingClientRect(),b=p.getBoundingClientRect();
+            resolve({visible:!p.hidden,filter:getComputedStyle(p).backdropFilter,inside:b.left>=0&&b.top>=0&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1,
+                day:day.dataset.date,x:r.left+r.width/2,y:r.top+r.height/2});},450))`});
+        assert.ok(!opened.exceptionDetails);const date=opened.result.value;
+        assert.equal(date.visible,true);assert.equal(date.inside,true);assert.match(date.filter,/blur/);
+        await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:date.x,y:date.y,button:'none'});
+        await command('Input.dispatchMouseEvent',{type:'mousePressed',x:date.x,y:date.y,button:'left',clickCount:1});
+        await command('Input.dispatchMouseEvent',{type:'mouseReleased',x:date.x,y:date.y,button:'left',clickCount:1});
+        const selected=await command('Runtime.evaluate',{awaitPromise:true,returnByValue:true,expression:`new Promise(resolve=>setTimeout(()=>resolve({
+            value:document.querySelector('#custom-date').value,hidden:document.querySelector('#better-sms-date-picker').hidden}),450))`});
+        assert.ok(!selected.exceptionDetails);assert.equal(selected.result.value.value,date.day);assert.equal(selected.result.value.hidden,true);
     }finally{
         await cdp.send('Target.closeTarget',{targetId:target.targetId}).catch(()=>{});await cdp.detach();
     }
+}
+async function seedWorker(worker) {
+    await worker.evaluate(async ({initial,completedId})=>{
+        // Let the extension's first-install tutorial write finish before the
+        // synthetic done flag, avoiding a nondeterministic guide overlay.
+        let initialized=false;
+        for(let n=0;n<200;n++){
+            const state=await chrome.storage.local.get('betterSmsTutorialV1');
+            if(state.betterSmsTutorialV1!==undefined){initialized=true;break;}
+            await new Promise(resolve=>setTimeout(resolve,25));
+        }
+        if(!initialized)throw new Error('Tutorial install state did not initialize');
+        await chrome.storage.local.set({savedState:initial,completedHomeworkMap:{[completedId]:true},betterSmsTutorialV1:'done'});
+    },{initial,completedId});
+}
+async function tinyViewport() {
+    const context=await launch(source,{width:240,height:240});
+    try {
+        const worker=await workerFor(context),id=new URL(worker.url()).host;await seedWorker(worker);
+        const page=await context.newPage();await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
+        await page.waitForFunction(()=>document.documentElement.classList.contains('constrained-screen'));
+        const summary=page.locator('#date-accordion > summary');await summary.scrollIntoViewIfNeeded();await summary.click();
+        const trigger=page.locator('#custom-date-picker-trigger');await trigger.scrollIntoViewIfNeeded();
+        // August 31 falls in a sixth calendar row, below a very short viewport.
+        await page.evaluate(()=>{document.querySelector('#custom-date').value='2026-08-31';});await trigger.click();
+        const panel=page.locator('#better-sms-date-picker');await panel.waitFor({state:'visible'});await page.waitForTimeout(300);
+        await pickerBounds(page);const focus=await page.evaluate(()=>{const p=document.querySelector('#better-sms-date-picker'),d=document.activeElement;
+            const a=p.getBoundingClientRect(),b=d.getBoundingClientRect();return {date:d.dataset.date,scroll:p.scrollTop,inside:b.top>=a.top-1&&b.bottom<=a.bottom+1};});
+        assert.equal(focus.date,'2026-08-31');assert.equal(focus.inside,true);assert.ok(focus.scroll>0);
+        await pickerScreenshot(page,'picker-tiny-light');await page.keyboard.press('ArrowLeft');
+        assert.equal(await page.evaluate(()=>document.activeElement.dataset.date),'2026-08-30');
+        await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+        console.log('PASS: 240×240 popup keeps the focused date visible inside the scrollable glass picker');
+    } finally {await close(context);}
 }
 async function mainBrowser() {
     const context=await launch(source), errors=[];
     try {
         const worker=await workerFor(context),id=new URL(worker.url()).host;
-        await worker.evaluate(({initial,completedId})=>chrome.storage.local.set({savedState:initial,
-            completedHomeworkMap:{[completedId]:true},betterSmsTutorialV1:'done'}),{initial,completedId});
+        await seedWorker(worker);
         const page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
         await page.goto(`chrome-extension://${id}/popup.html`);await synced(page);
         assert.equal(await page.locator('#hw-list .hw-card').count(),2);
@@ -302,7 +511,7 @@ async function mainBrowser() {
         const optical=await opticalProbe(page);
         console.log(`PASS: real capsule edge refraction on synthetic checkerboard (edge ${optical.edge.toFixed(2)}, center ${optical.center.toFixed(2)})`);
         await nativePopupProbe(context,worker,page,id);
-        console.log('PASS: real toolbar action popup and native pointer drag');
+        console.log('PASS: real toolbar action popup, native pointer drag and glass date selection');
         await clickTab(page,'homework');await dragTab(page,'homework','analysis');
         await dragTab(page,'analysis','calendar');await dragTab(page,'calendar','homework');
         console.log('PASS: liquid tab capsule follows pointer, stretches, snaps both directions and remains clickable');
@@ -355,6 +564,8 @@ async function mainBrowser() {
         assert.equal(menuAnimated,false);await page.locator('#profile-accordion > summary').click();
         await clickTab(page,'homework');await dragContent(page,'left');await page.locator('#tab-reminders[aria-selected="true"]').waitFor();
         await verifyExistingFeatures(page);
+        await checkPickerAndGlobalMotion(page);
+        await chooseStyle(page,'glass','normal');await clickTab(page,'homework');
         await page.emulateMedia({forcedColors:'active'});
         const contrast=await page.evaluate(()=>({filter:getComputedStyle(document.querySelector('#liquid-glass-indicator')).backdropFilter,
             pill:getComputedStyle(document.querySelector('#liquid-glass-indicator')).backgroundColor,
@@ -378,7 +589,7 @@ async function upgradeBrowser(oldExtension,index,style) {
         const item=manager.locator('extensions-item').first();await item.waitFor({state:'attached'});
         const id=await item.getAttribute('id');assert.ok(id);
         const page=await context.newPage();await page.goto(`chrome-extension://${id}/popup.html`);
-        const oldState={...initial,mathGroup:'ALL',viewMode:'stacked',theme:'dark',activeTab:'homework'};
+        const oldState={...initial,dateFilter:'CUSTOM',customDate:fixedDate,mathGroup:'ALL',viewMode:'stacked',theme:'dark',activeTab:'homework'};
         if(style){oldState.motionStyle=style;oldState.motionSpeed=style==='fade'?'fast':'slow';}
         else {delete oldState.motionStyle;delete oldState.motionSpeed;}
         await page.evaluate(({oldState,completedId})=>chrome.storage.local.set({savedState:oldState,
@@ -403,15 +614,25 @@ async function upgradeBrowser(oldExtension,index,style) {
         const savedStyle=before.savedState?.motionStyle;
         assert.equal(await next.locator('#motion-style').inputValue(),savedStyle==='book'?'glass':savedStyle||'slide');
         assert.equal(await next.locator('#motion-speed').inputValue(),{slow:'0',normal:'1',fast:'2'}[before.savedState?.motionSpeed||'normal']);
+        assert.equal(await next.locator('#custom-date').inputValue(),fixedDate);
+        assert.match(await next.locator('#custom-date-picker-trigger').textContent(),/2026年10月29日/);
+        await next.locator('#date-accordion > summary').click();
+        await next.locator('#custom-date-picker-trigger').click();
+        await next.locator(`#better-sms-date-picker [data-date="${fixedDate}"]`).click();
+        const afterPicker=await stored(next);
+        for(const key of Object.keys(before.savedState||{})) assert.deepEqual(afterPicker.savedState[key],before.savedState[key],`date picker changed ${key}`);
+        assert.deepEqual(afterPicker.completedHomeworkMap,before.completedHomeworkMap);
         console.log(`PASS: same-ID update ${oldVersion} → ${version}, ${style||'legacy default'}, settings and completion retained`);
     }finally{await close(context);}
 }
 (async()=>{
     try{
-        await mainBrowser();let index=0;
+        if (process.env.BETTERSMS_TINY_ONLY === '1') { await tinyViewport(); return; }
+        await mainBrowser();await tinyViewport();let index=0;
         for(const old of oldExtensions){
             const v=JSON.parse(fs.readFileSync(path.join(old,'manifest.json'),'utf8')).version;
-            const cases=v==='1.13.2'?['book','slide','fade','off']:['1.13.0','1.13.1'].includes(v)?['book']:[null];
+            const cases=v==='1.14.0'?['glass','slide','fade','off']:v==='1.13.2'?['book','slide','fade','off']:
+                ['1.13.0','1.13.1'].includes(v)?['book']:[null];
             for(const style of cases)await upgradeBrowser(old,++index,style);
         }
         console.log(`ALL CHROMIUM CHECKS PASSED (${index} same-ID updates)`);

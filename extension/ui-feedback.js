@@ -11,10 +11,13 @@
         if (typeof target.getAnimations === 'function') {
             target.getAnimations().filter(animation => animation.id === 'better-sms-click').forEach(animation => animation.cancel());
         }
+        const speeds = { slow:320, normal:200, fast:120 };
+        const speed = document.documentElement.dataset.motionSpeed;
         const feedback = target.animate([
             { transform: 'scale(.97)' },
             { transform: 'scale(1)' }
-        ], { duration: 200, easing: 'cubic-bezier(.2,.7,.3,1)' });
+        ], { duration: Object.prototype.hasOwnProperty.call(speeds, speed) ? speeds[speed] : speeds.normal,
+            easing: 'cubic-bezier(.2,.7,.3,1)' });
         feedback.id = 'better-sms-click';
     }, { passive: true });
 })();

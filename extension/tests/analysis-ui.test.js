@@ -93,3 +93,15 @@ test('groups dates with daily totals and keeps expanded sections and focus when 
     assert.equal(target.querySelectorAll('.analysis-day')[1].open, true);
     dom.window.close();
 });
+
+test('a refresh honors the target state when a disclosure is still closing', () => {
+    const dom=app(),w=dom.window,target=w.document.querySelector('#analysis');
+    const records=[{subject:'Example',dateISO:'2026-10-29',time:'10 分鐘',content:'Fictional'}];
+    w.BetterSMSAnalysisUI.render(target,records,{dataAvailable:true});
+    const section=target.querySelector('details.analysis-day');assert.equal(section.open,true);
+    // The visible details remains open only until its live close animation finishes.
+    section.dataset.uiOpen='false';
+    w.BetterSMSAnalysisUI.render(target,records,{dataAvailable:true});
+    assert.equal(target.querySelector('details.analysis-day').open,false);
+    dom.window.close();
+});

@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.14.0';
+    const VERSION = '1.15.0';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -64,6 +64,8 @@
     const $ = id => document.getElementById(id);
     let calendarUI = null;
     let glassNavigation = null;
+    let datePicker = null;
+    let globalMotion = null;
 
     function normalizeState(input) {
         const value = { ...DEFAULT_STATE, ...(input || {}) };
@@ -137,6 +139,7 @@
     function maybeFetchEarlier() {
         expandForCurrentFilter();
         $('fetch-from-date').value = state.fromDate || todayKey();
+        if (datePicker) datePicker.refresh($('fetch-from-date'));
         const required = requestedFromDate();
         // A request already in flight might otherwise replace an older cache
         // with a later range that cannot satisfy the newly selected date.
@@ -220,6 +223,17 @@
         renderAnalysis();
     }
 
+    function animateResults() {
+        const motion = globalThis.BetterSMSMotion;
+        if (!motion) return;
+        const ids = state.activeTab === 'analysis' ? ['analysis-content'] :
+            state.activeTab === 'homework' && state.viewMode === 'stacked' ? ['hw-list', 'reminder-list'] :
+            state.activeTab === 'homework' ? ['hw-list'] : state.activeTab === 'reminders' ? ['reminder-list'] : [];
+        for (const id of ids) motion.playUI($(id), { id:'results', factor:.8, frames:[
+            { opacity:.7, transform:'translateY(4px)' }, { opacity:1, transform:'translateY(0)' }
+        ] });
+    }
+
     function renderAnalysis() {
         if (state.activeTab !== 'analysis' || !globalThis.BetterSMSAnalysisUI) return;
         // Exactly the same date and subject selection as the homework list;
@@ -301,6 +315,7 @@
     function renderMotionControls() {
         $('motion-style').value = state.motionStyle;
         document.documentElement.dataset.motionStyle = state.motionStyle;
+        document.documentElement.dataset.motionSpeed = state.motionSpeed;
         $('motion-preview-frame').dataset.motionStyle = state.motionStyle;
         if (glassNavigation) glassNavigation.refresh();
         const slider = $('motion-speed');
@@ -312,9 +327,9 @@
         $('motion-speed-value').textContent = MOTION_SPEED_LABELS[state.motionSpeed];
         $('motion-speed-control').classList.toggle('is-disabled', slider.disabled);
         const reduced = globalThis.BetterSMSMotion && globalThis.BetterSMSMotion.reducedMotion();
-        $('motion-status').textContent = state.motionStyle === 'off' ? '已關閉分頁及選單動態。' :
+        $('motion-status').textContent = state.motionStyle === 'off' ? '已關閉分頁、選單及新增介面動態。' :
             reduced ? '系統已設定減少動態效果。' : state.motionStyle === 'glass' ?
-                '可拖動分頁，或左右滑動內容切換。' : '切換分頁及開合選單時套用，並跟隨系統的減少動態設定。';
+                '介面動態共用速度；可拖動分頁或左右滑動內容。' : '分頁及介面動態共用速度，並跟隨系統的減少動態設定。';
     }
 
     function previewMotion() {
@@ -325,7 +340,7 @@
         });
         const labels = { glass: 'Liquid Glass', slide: '左右滑動', fade: '柔和淡入' };
         $('motion-status').textContent = result.played ? `預覽：${labels[state.motionStyle]}。` :
-            result.reason === 'off' ? '已關閉分頁及選單動態。' :
+            result.reason === 'off' ? '已關閉分頁、選單及新增介面動態。' :
             result.reason === 'reduced' ? '系統已設定減少動態效果。' : '這個瀏覽器未能播放預覽。';
     }
 
@@ -356,6 +371,7 @@
         $('custom-date').value = state.customDate;
         $('analysis-custom-date').value = state.customDate;
         $('fetch-from-date').value = state.fromDate || todayKey();
+        if (datePicker) datePicker.refreshAll();
         renderLayout();
     }
 
@@ -546,11 +562,12 @@
             // A first failed sync has no v2 cache; show its error locally too.
             if (!cacheUsable) { isSynced = false; lastSyncError = message; diagnostics = syncDiagnostics; }
         } finally {
-            if (number === requestNumber) { isFetching = false; requestFromDate = ''; renderStatus(); renderDeveloper(); renderRecords(); }
+            if (number === requestNumber) { isFetching = false; requestFromDate = ''; renderStatus(); renderDeveloper(); renderRecords(); animateResults(); }
         }
     }
 
     function chooseTab(name, focus = false) {
+        if (datePicker && datePicker.isOpen()) datePicker.close(false);
         const previous = state.activeTab;
         const motion = globalThis.BetterSMSMotion;
         state.activeTab = name; saveState(); renderRecords(); updateAnalysisTimer();
@@ -643,18 +660,22 @@
         const profileFields = { 'profile-math': 'mathGroup', 'profile-x1': 'x1', 'profile-x2': 'x2', 'profile-x3': 'x3' };
         Object.entries(profileFields).forEach(([id, key]) => $(id).addEventListener('change', event => {
             state[key] = event.target.value;
-            saveState(); renderControls(); renderRecords();
+            saveState(); renderControls(); renderRecords(); animateResults();
             if (calendarUI) calendarUI.profileChanged();
         }));
         document.querySelectorAll('.date-btn').forEach(button => button.addEventListener('click', () => {
             state.dateFilter = button.dataset.dateFilter; uiMessage = '';
-            saveState(); renderControls(); renderRecords(); renderStatus(); maybeFetchEarlier();
+            saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
         }));
         function applyCustomDate(inputId) {
             const selected = $(inputId).value;
-            if (!DATE.fromDateKey(selected)) { uiMessage = '請先選擇有效的指定日期。'; renderStatus(); $(inputId).focus(); return; }
+            if (!DATE.fromDateKey(selected)) {
+                uiMessage = '請先選擇有效的指定日期。'; renderStatus();
+                if (datePicker) datePicker.focus($(inputId)); else $(inputId).focus();
+                return;
+            }
             state.customDate = selected; state.dateFilter = 'CUSTOM'; uiMessage = '';
-            saveState(); renderControls(); renderRecords(); renderStatus(); maybeFetchEarlier();
+            saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
         }
         $('apply-custom-date').addEventListener('click', () => applyCustomDate('custom-date'));
         $('analysis-apply-custom-date').addEventListener('click', () => applyCustomDate('analysis-custom-date'));
@@ -684,7 +705,10 @@
         }
         $('motion-style').addEventListener('change', event => {
             state.motionStyle = globalThis.BetterSMSMotion.validStyle(event.target.value);
-            if (state.motionStyle === 'off') settleProfileMenu();
+            if (state.motionStyle === 'off') {
+                settleProfileMenu(); if (globalMotion) globalMotion.settle();
+                if (globalThis.BetterSMSMotion) globalThis.BetterSMSMotion.cancelUIAnimations();
+            }
             saveState(); renderMotionControls(); previewMotion();
         });
         const applyMotionSpeed = event => {
@@ -699,7 +723,7 @@
         if (typeof window.matchMedia === 'function') {
             const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
             if (preference && typeof preference.addEventListener === 'function') preference.addEventListener('change', event => {
-                if (event.matches) settleProfileMenu();
+                if (event.matches) { settleProfileMenu(); if (globalMotion) globalMotion.settle(); }
                 renderMotionControls();
             });
         }
@@ -712,24 +736,53 @@
             if (!radio.checked) return;
             state.viewMode = radio.value;
             if (state.viewMode === 'stacked' && state.activeTab === 'reminders') state.activeTab = 'homework';
-            saveState(); renderRecords(); updateAnalysisTimer();
+            saveState(); renderRecords(); animateResults(); updateAnalysisTimer();
         }));
-        const showSettings = open => {
-            $('settings-panel').hidden = !open;
-            $('settings-button').setAttribute('aria-expanded', String(open));
-            if (open) $('settings-close').focus(); else $('settings-button').focus();
-        };
-        $('settings-button').addEventListener('click', () => showSettings($('settings-panel').hidden));
-        $('settings-close').addEventListener('click', () => showSettings(false));
-        document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('settings-panel').hidden) showSettings(false); });
-        document.addEventListener('click', event => {
-            if (!$('settings-panel').hidden && !$('settings-panel').contains(event.target) && !$('settings-button').contains(event.target)) {
-                $('settings-panel').hidden = true; $('settings-button').setAttribute('aria-expanded', 'false');
+        let settingsSequence = 0;
+        const isSettingsOpen = () => $('settings-button').getAttribute('aria-expanded') === 'true';
+        const showSettings = (open, restoreFocus = true) => {
+            const panel = $('settings-panel'), trigger = $('settings-button'), stamp = ++settingsSequence;
+            const motion = globalThis.BetterSMSMotion;
+            trigger.setAttribute('aria-expanded', String(open));
+            if (open) {
+                panel.hidden = false; panel.removeAttribute('inert'); panel.removeAttribute('aria-hidden');
+                delete panel.dataset.closing;
+                if (motion) motion.playUI(panel, { id:'settings', factor:.8, frames:[
+                    { opacity:0, transform:'translateY(6px) scale(.985)' }, { opacity:1, transform:'translateY(0) scale(1)' }
+                ] });
+                $('settings-close').focus(); return;
             }
+            if (datePicker && datePicker.isOpen()) datePicker.close(false);
+            if (panel.hidden) return;
+            panel.setAttribute('inert', ''); panel.setAttribute('aria-hidden', 'true'); panel.dataset.closing = 'true';
+            const finish = () => {
+                if (stamp !== settingsSequence || isSettingsOpen()) return;
+                panel.hidden = true; panel.removeAttribute('inert'); panel.removeAttribute('aria-hidden'); delete panel.dataset.closing;
+            };
+            const result = motion && motion.playUI(panel, { id:'settings', factor:.8, fill:'both', frames:[
+                { opacity:1, transform:'translateY(0) scale(1)' }, { opacity:0, transform:'translateY(5px) scale(.99)' }
+            ] });
+            if (result && result.played && result.animation && typeof result.animation.addEventListener === 'function') {
+                let done = false; const complete = () => { if (!done) { done = true; finish(); } };
+                result.animation.addEventListener('finish', complete, { once:true });
+                result.animation.addEventListener('cancel', complete, { once:true });
+            } else finish();
+            if (restoreFocus) trigger.focus();
+        };
+        $('settings-button').addEventListener('click', () => showSettings(!isSettingsOpen()));
+        $('settings-close').addEventListener('click', () => showSettings(false));
+        document.addEventListener('keydown', event => { if (event.key === 'Escape' && isSettingsOpen()) showSettings(false); });
+        document.addEventListener('click', event => {
+            if (isSettingsOpen() && !$('settings-panel').contains(event.target) && !$('settings-button').contains(event.target) &&
+                !(datePicker && datePicker.contains(event.target))) showSettings(false, false);
         });
         $('apply-from-date').addEventListener('click', () => {
             const date = $('fetch-from-date').value;
-            if (!DATE.fromDateKey(date)) { uiMessage = '請先選擇有效的載入起始日期。'; renderStatus(); return; }
+            if (!DATE.fromDateKey(date)) {
+                uiMessage = '請先選擇有效的載入起始日期。'; renderStatus();
+                if (datePicker) datePicker.focus($('fetch-from-date'));
+                return;
+            }
             state.fromDate = date; expandForCurrentFilter(); saveState(); uiMessage = '';
             renderControls(); void syncRecords();
         });
@@ -746,8 +799,13 @@
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
+        // If enhancement is unsupported, keep the original native fields
+        // and continue loading the user's settings and saved records.
+        try { if (globalThis.BetterSMSDatePicker) datePicker = globalThis.BetterSMSDatePicker.create(); } catch (_error) { datePicker = null; }
+        try { if (globalThis.BetterSMSGlobalMotion) globalMotion = globalThis.BetterSMSGlobalMotion.create(); } catch (_error) { globalMotion = null; }
         if (globalThis.BetterSMSCalendarUI) {
-            calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab });
+            calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab,
+                onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); } });
             calendarUI.bind();
         }
         if (globalThis.BetterSMSGlassNavigation) {

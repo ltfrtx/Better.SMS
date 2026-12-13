@@ -10,7 +10,7 @@ const calendarFixtures = require('./fixtures/calendar-synthetic.js');
 const root = path.join(__dirname, '..');
 const popupHTML = fs.readFileSync(path.join(root, 'popup.html'), 'utf8');
 const fixture = fs.readFileSync(path.join(__dirname, 'fixtures/sms-synthetic.html'), 'utf8');
-const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'motion.js', 'glass-nav.js', 'popup.js'];
+const scripts = ['date-utils.js', 'homework-parser.js', 'sms-document.js', 'sms-client.js', 'subject-filter.js', 'analysis-utils.js', 'analysis-ui.js', 'calendar-parser.js', 'calendar-client.js', 'calendar-ui.js', 'motion.js', 'glass-nav.js', 'date-picker.js', 'global-motion.js', 'popup.js'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const sampleProfile = { x1: 'PHY', x2: 'CHEM', x3: 'ICT', mathGroup: 'Gp6', modules: 'NONE', dateFilter: 'ALL' };
 
@@ -27,6 +27,13 @@ function makePopup(options = {}) {
     virtualConsole.on('jsdomError', e => errors.push(e));
     const dom = new JSDOM(popupHTML, { url: 'https://extension.test/popup.html', runScripts: 'outside-only', virtualConsole });
     const { window } = dom;
+    if (options.pickerLayout) {
+        window.HTMLElement.prototype.getClientRects = function() { return this.hidden ? [] : [{left:10,top:10,width:200,height:30}]; };
+        window.HTMLElement.prototype.getBoundingClientRect = function() {
+            const popup = this.id === 'better-sms-date-picker';
+            return {left:10,top:10,right:popup ? 310 : 210,bottom:popup ? 330 : 40,width:popup ? 300 : 200,height:popup ? 320 : 30};
+        };
+    }
     if (options.now) {
         const OriginalDate = window.Date;
         window.__fakeNow = new OriginalDate(options.now).getTime();
@@ -113,7 +120,10 @@ function makePopup(options = {}) {
             text: async () => body
         };
     };
-    for (const script of scripts) window.eval(fs.readFileSync(path.join(root, script), 'utf8'));
+    for (const script of scripts) {
+        if (script === 'popup.js' && options.failDatePicker) window.BetterSMSDatePicker.create = () => { throw new Error('simulated enhancement failure'); };
+        window.eval(fs.readFileSync(path.join(root, script), 'utf8'));
+    }
     return { dom, window, doc: window.document, store, requests, tabMessages, errors, intervals };
 }
 async function waitFor(condition, timeout = 3000) {
@@ -996,5 +1006,58 @@ test('Liquid Glass setting produces its own preview and leaves menu and speed co
     assert.match(d.querySelector('#motion-status').textContent,/Liquid Glass/);
     assert.equal(d.querySelector('#motion-speed').disabled,false);
     assert.ok(d.querySelector('#profile-accordion'));
+    assert.deepEqual(app.errors,[]);
+});
+
+
+test('glass date controls preserve date filtering, settings focus, and calendar month behavior', async t => {
+    const app=makePopup({now:'2026-10-29T12:00:00',pickerLayout:true,store:{savedState:{dateFilter:'ALL',motionStyle:'slide',motionSpeed:'normal',futureFlag:'fictional-kept'}}});
+    t.after(()=>app.dom.window.close());
+    const {window:w,doc:d,store}=app;
+    await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
+    const panel=d.querySelector('#better-sms-date-picker');
+    assert.equal(d.querySelector('#custom-date').hidden,true);
+    d.querySelector('#date-accordion summary').click();
+    d.querySelector('#custom-date-picker-trigger').click();
+    assert.equal(panel.hidden,false);assert.equal(panel.getAttribute('aria-label'),'選擇日期');
+    panel.querySelector('[data-date="2026-10-29"]').click();
+    assert.equal(d.querySelector('#custom-date').value,'2026-10-29');
+    assert.equal(store.savedState.dateFilter,'ALL','choosing a date must not apply the filter early');
+    d.querySelector('#apply-custom-date').click();
+    await waitFor(()=>store.savedState.dateFilter==='CUSTOM' && store.savedState.customDate==='2026-10-29');
+    assert.equal(d.querySelector('#analysis-custom-date').value,'2026-10-29');
+    assert.match(d.querySelector('#analysis-custom-date-picker-trigger').textContent,/2026年10月29日/);
+    d.querySelector('#settings-button').click();assert.equal(d.querySelector('#settings-panel').hidden,false);
+    d.querySelector('#fetch-from-date-picker-trigger').click();
+    assert.equal(panel.hidden,false);assert.equal(d.querySelector('#settings-panel').hidden,false);
+    panel.querySelector('[data-action="choose-month"]').click();
+    assert.equal(d.querySelector('#settings-panel').hidden,false,'picker portal clicks must not dismiss settings');
+    const focus=d.activeElement;focus.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    assert.equal(panel.hidden,true);assert.equal(d.querySelector('#settings-panel').hidden,false);
+    assert.equal(d.activeElement.id,'fetch-from-date-picker-trigger');
+    d.querySelector('#settings-close').click();
+    d.querySelector('#tab-calendar').click();
+    await waitFor(()=>d.querySelector('#calendar-content .calendar-grid'));
+    const original=d.querySelector('#calendar-month').value;
+    d.querySelector('#calendar-month-picker-trigger').click();
+    const pick=original.endsWith('-11') ? '10' : '11';
+    panel.querySelector(`[data-month="${Number(pick)}"]`).click();
+    await waitFor(()=>d.querySelector('#calendar-month').value.endsWith(`-${pick}`) &&
+        d.querySelector('#calendar-status').textContent.includes('已從 SMS 載入'));
+    await waitFor(()=>!d.querySelector('#sync-status').classList.contains('syncing'));
+    assert.match(d.querySelector('#calendar-month-picker-trigger').textContent,new RegExp(`${Number(pick)}月`));
+    assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(app.errors,[]);
+});
+
+
+test('native date controls and saved data still load if picker enhancement is unsupported', async t => {
+    const completion={'fictional-record':true};
+    const app=makePopup({failDatePicker:true,store:{savedState:{dateFilter:'CUSTOM',customDate:'2026-10-29',fromDate:'2026-10-29',futureFlag:'fictional-kept'},completedHomeworkMap:completion}});
+    t.after(()=>app.dom.window.close());
+    await waitFor(()=>app.doc.querySelector('#sync-status').classList.contains('synced'));
+    assert.equal(app.doc.querySelector('#custom-date').hidden,false);
+    assert.equal(app.doc.querySelector('#custom-date').value,'2026-10-29');
+    assert.equal(app.doc.querySelector('#calendar-month').hidden,false);
+    assert.equal(app.store.savedState.futureFlag,'fictional-kept');assert.deepEqual(app.store.completedHomeworkMap,completion);
     assert.deepEqual(app.errors,[]);
 });

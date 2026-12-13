@@ -80,3 +80,16 @@ test('click feedback works for buttons, leaves summaries unscaled, and respects 
     assert.equal(observed.length,1);
     dom.window.close();
 });
+
+test('existing button feedback follows the shared speed and still respects reduced motion', () => {
+    const dom = new JSDOM('<button id="b">Sample</button>', {runScripts:'outside-only'}),w=dom.window,observed=[];
+    let reduce=false;w.matchMedia=()=>({matches:reduce});w.Element.prototype.getAnimations=()=>[];
+    w.Element.prototype.animate=function(_frames,settings){observed.push(settings.duration);return {id:''};};
+    w.eval(fs.readFileSync(path.join(root,'ui-feedback.js'),'utf8'));
+    for(const speed of ['slow','normal','fast']) {w.document.documentElement.dataset.motionSpeed=speed;w.document.querySelector('#b').click();}
+    assert.deepEqual(observed,[320,200,120]);
+    // Existing click feedback remains when the page-transition setting is off.
+    w.document.documentElement.dataset.motionStyle='off';w.document.querySelector('#b').click();assert.equal(observed.at(-1),120);
+    reduce=true;w.document.querySelector('#b').click();assert.equal(observed.length,4);
+    dom.window.close();
+});

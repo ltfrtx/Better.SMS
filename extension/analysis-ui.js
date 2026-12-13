@@ -133,7 +133,8 @@
 
     function render(container, records, options = {}) {
         if (!container || !analysis) return;
-        const previousOpen = new Map(Array.from(container.querySelectorAll('details.analysis-day')).map(node => [node.dataset.analysisDate, node.open]));
+        const previousOpen = new Map(Array.from(container.querySelectorAll('details.analysis-day')).map(node =>
+            [node.dataset.analysisDate, node.dataset.uiOpen == null ? node.open : node.dataset.uiOpen === 'true']));
         container.replaceChildren();
         container.__analysisRecords = null;
         if (!options.dataAvailable) {

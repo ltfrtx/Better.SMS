@@ -54,6 +54,38 @@
             { opacity: 1, transform: 'translateY(0)' }
         ];
     }
+    // Small UI transitions share the existing speed and off switch without
+    // changing the chosen page-transition style. They operate on the live UI,
+    // never on a cloned copy of homework, calendar content or user data.
+    function playUI(element, options = {}) {
+        const id = `better-sms-ui-${options.id || 'general'}`;
+        cancel(element, id);
+        const data = root.document && root.document.documentElement ? root.document.documentElement.dataset : {};
+        const style = validStyle(options.style == null ? data.motionStyle : options.style);
+        if (style === 'off') return { played:false, reason:'off' };
+        if (reducedMotion()) return { played:false, reason:'reduced' };
+        if (!element || typeof element.animate !== 'function') return { played:false, reason:'unsupported' };
+        const speed = validSpeed(options.speed == null ? data.motionSpeed : options.speed);
+        const factor = Number.isFinite(options.factor) ? Math.max(.1, Math.min(1, options.factor)) : 1;
+        const distance = options.direction < 0 ? -8 : 8;
+        const frames = options.frames || [
+            { opacity:.74, transform:`translateX(${distance}px)` },
+            { opacity:1, transform:'translateX(0)' }
+        ];
+        try {
+            const animation = element.animate(frames, {
+                duration:Math.round(SPEEDS[speed] * factor), easing:'cubic-bezier(.22,.61,.36,1)',
+                fill:options.fill || 'none'
+            });
+            animation.id = id;
+            return { played:true, animation };
+        } catch (_error) { return { played:false, reason:'unsupported' }; }
+    }
+    function cancelUIAnimations() {
+        if (!root.document || typeof root.document.getAnimations !== 'function') return;
+        root.document.getAnimations().filter(animation => typeof animation.id === 'string' && animation.id.startsWith('better-sms-ui-'))
+            .forEach(animation => animation.cancel());
+    }
     function play(element, options = {}) {
         const id = options.id || 'better-sms-tab';
         cancel(element, id);
@@ -77,11 +109,12 @@
         if (preference && typeof preference.addEventListener === 'function') {
             preference.addEventListener('change', event => {
                 if (!event.matches || !root.document || typeof root.document.getAnimations !== 'function') return;
-                root.document.getAnimations().filter(animation => OWN_ANIMATION_IDS.includes(animation.id))
+                root.document.getAnimations().filter(animation => OWN_ANIMATION_IDS.includes(animation.id) ||
+                    (typeof animation.id === 'string' && animation.id.startsWith('better-sms-ui-')))
                     .forEach(animation => animation.cancel());
             });
         }
     }
 
-    root.BetterSMSMotion = { STYLES, SPEEDS, validStyle, validSpeed, reducedMotion, cancel, play };
+    root.BetterSMSMotion = { STYLES, SPEEDS, validStyle, validSpeed, reducedMotion, cancel, play, playUI, cancelUIAnimations };
 })(globalThis);

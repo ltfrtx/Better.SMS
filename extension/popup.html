@@ -860,12 +860,13 @@
     }
 
   </style>
+  <link rel="stylesheet" href="ui-motion.css">
 </head>
 <body>
   <div class="header">
     <div class="header-title-group">
       <h2 id="brand-title" tabindex="0">Better.SMS</h2>
-      <div class="author">BetterSMS_1.14.0</div>
+      <div class="author">BetterSMS_1.15.0</div>
     </div>
     <span id="total-count" class="badge">0 項</span>
   </div>
@@ -1041,9 +1042,9 @@
     </div>
     <hr class="settings-divider">
     <fieldset class="motion-settings">
-      <legend>分頁動態</legend>
+      <legend>動態效果</legend>
       <div class="motion-settings-grid">
-        <label for="motion-style">效果
+        <label for="motion-style">分頁效果
           <select id="motion-style">
             <option value="glass">Liquid Glass</option>
             <option value="slide">左右滑動</option>
@@ -1061,7 +1062,7 @@
         <div id="motion-preview-frame" class="motion-preview-frame" aria-hidden="true"><div id="motion-preview-card" class="motion-preview-card"><span class="motion-preview-dot"></span><span>頁面預覽</span></div></div>
         <button id="motion-preview-button" class="small-button" type="button">預覽</button>
       </div>
-      <p id="motion-status" class="motion-status" aria-live="polite">切換分頁及開合選單時套用，並跟隨系統的減少動態設定。</p>
+      <p id="motion-status" class="motion-status" aria-live="polite">分頁及介面動態共用速度，並跟隨系統的減少動態設定。</p>
     </fieldset>
     <hr class="settings-divider">
     <fieldset>
@@ -1143,6 +1144,8 @@
   <script src="calendar-ui.js"></script>
   <script src="motion.js"></script>
   <script src="glass-nav.js"></script>
+  <script src="date-picker.js"></script>
+  <script src="global-motion.js"></script>
   <script src="popup.js"></script>
   <script src="tutorial.js"></script>
   <script src="ui-feedback.js"></script>
