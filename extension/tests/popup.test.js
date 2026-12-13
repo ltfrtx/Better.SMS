@@ -270,8 +270,9 @@ test('date controls start collapsed, show the saved selection, and remain functi
     doc.querySelector('[data-date-filter="TODAY"]').click();
     assert.equal(doc.querySelector('#date-filter-summary').textContent, '今天');
     await waitFor(() => store.savedState.dateFilter === 'TODAY');
-    assert.equal(dateBox.open, true, 'the shared inline panel stays open for subject choices');
+    assert.equal(dateBox.open, false, 'the compact floating menu closes after a choice');
     assert.equal(doc.querySelector('#date-filter-summary').textContent, '今天');
+    dateBox.querySelector('summary').click();
     doc.querySelector('#custom-date').value = '2020-01-01';
     doc.querySelector('#apply-custom-date').click();
     assert.equal(doc.querySelector('#date-filter-summary').textContent, '指定：2020-01-01');
@@ -888,7 +889,7 @@ test('new default is slide and medium without overwriting any existing animation
     }
 });
 
-test('the combined inline panel opens and closes gently, reverses quickly, and keeps its controls live', async t => {
+test('the real profile menu opens and closes gently, reverses quickly, and keeps its controls live', async t => {
     const completion = {'fictional-completion-id':true};
     const app = makePopup({store:{savedState:{motionStyle:'slide', motionSpeed:'slow'}, completedHomeworkMap:completion}});
     t.after(() => app.dom.window.close());
@@ -904,17 +905,17 @@ test('the combined inline panel opens and closes gently, reverses quickly, and k
         calls.push({element:this, frames, timing, animation});
         return animation;
     };
-    const details = d.querySelector('#date-accordion');
+    const details = d.querySelector('#profile-accordion');
     const summary = details.querySelector('summary');
-    const panel = d.querySelector('#quick-filter-panel');
-    assert.equal(summary.getAttribute('aria-controls'), 'quick-filter-panel');
+    const panel = d.querySelector('#profile-menu');
+    assert.equal(summary.getAttribute('aria-controls'), 'profile-menu');
     assert.equal(summary.getAttribute('aria-expanded'), 'false');
     summary.click();
     assert.equal(details.open,true); assert.equal(summary.getAttribute('aria-expanded'),'true');
     assert.equal(panel.hasAttribute('inert'),false);
-    assert.equal(calls.at(-1).element,panel); assert.equal(calls.at(-1).animation.id,'better-sms-ui-disclosure');
+    assert.equal(calls.at(-1).element,panel); assert.equal(calls.at(-1).animation.id,'better-sms-profile-menu');
     assert.equal(calls.at(-1).timing.duration,520);
-    assert.equal(calls.at(-1).frames[0].opacity,'0'); assert.equal(calls.at(-1).frames[1].opacity,'1');
+    assert.equal(calls.at(-1).frames[0].opacity,0); assert.equal(calls.at(-1).frames[1].opacity,1);
     const first = calls.at(-1).animation;
     const select = d.querySelector('#profile-math');
     change(w, select, 'Gp2');
@@ -933,7 +934,7 @@ test('the combined inline panel opens and closes gently, reverses quickly, and k
     reopening.finish(); assert.equal(details.open,true); assert.equal(panel.hasAttribute('aria-hidden'),false);
     summary.click();
     const finalClose = calls.at(-1); assert.equal(finalClose.timing.duration,520);
-    assert.equal(finalClose.frames[1].opacity,'0');
+    assert.equal(finalClose.frames[1].opacity,0);
     finalClose.animation.finish();
     assert.equal(details.open,false); assert.equal(summary.getAttribute('aria-expanded'),'false');
     assert.equal(panel.hasAttribute('inert'),false); assert.equal(panel.hasAttribute('aria-hidden'),false);
@@ -941,12 +942,12 @@ test('the combined inline panel opens and closes gently, reverses quickly, and k
     assert.deepEqual(app.errors, []);
 });
 
-test('combined panel remains usable when animations are off, reduced, or unsupported', async t => {
+test('profile menu remains usable when animations are off, reduced, or unsupported', async t => {
     const app = makePopup({store:{savedState:{motionStyle:'off', motionSpeed:'fast'}}});
     t.after(() => app.dom.window.close());
     const {window:w, doc:d} = app;
     await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
-    const details = d.querySelector('#date-accordion'), summary=details.querySelector('summary');
+    const details = d.querySelector('#profile-accordion'), summary=details.querySelector('summary');
     let calls = 0;
     w.Element.prototype.animate = function() { calls++; throw new Error('simulated unsupported animation'); };
     summary.click(); assert.equal(details.open,true); summary.click(); assert.equal(details.open,false);
@@ -958,7 +959,7 @@ test('combined panel remains usable when animations are off, reduced, or unsuppo
     w.matchMedia = () => ({matches:false});
     summary.click(); assert.equal(details.open,true); summary.click(); assert.equal(details.open,false);
     assert.equal(calls,2);
-    assert.equal(d.querySelector('#quick-filter-panel').hasAttribute('inert'),false);
+    assert.equal(d.querySelector('#profile-menu').hasAttribute('inert'),false);
     assert.deepEqual(app.errors, []);
 });
 
@@ -1005,7 +1006,7 @@ test('Liquid Glass setting produces its own preview and leaves menu and speed co
     assert.equal(preview.timing.duration,320);
     assert.match(d.querySelector('#motion-status').textContent,/液態玻璃/);
     assert.equal(d.querySelector('#motion-speed').disabled,false);
-    assert.ok(d.querySelector('#date-accordion'));
+    assert.ok(d.querySelector('#profile-accordion'));
     assert.deepEqual(app.errors,[]);
 });
 
@@ -1070,13 +1071,13 @@ test('glass subject controls retain native selection, save a user choice and pre
     await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
     const select=doc.querySelector('#profile-math'),trigger=doc.querySelector('#profile-math-glass-trigger');
     assert.equal(select.hidden,true);assert.equal(select.value,'Gp1');assert.match(trigger.textContent,/Group 1/);
-    doc.querySelector('#date-accordion > summary').click();trigger.click();
+    doc.querySelector('#profile-accordion > summary').click();trigger.click();
     assert.equal(trigger.getAttribute('aria-expanded'),'true');
     doc.querySelector('#better-sms-subject-options [data-index="2"]').click();
     await waitFor(()=>store.savedState.mathGroup==='Gp2');
     assert.equal(select.value,'Gp2');assert.match(trigger.textContent,/Group 2/);
     assert.equal(store.savedState.futureFlag,'fictional-kept');assert.deepEqual(store.completedHomeworkMap,completion);
-    trigger.click();doc.querySelector('#date-accordion > summary').click();
+    trigger.click();doc.querySelector('#profile-accordion > summary').click();
     assert.equal(trigger.getAttribute('aria-expanded'),'false');assert.equal(doc.querySelector('#better-sms-subject-picker').hidden,true);
     assert.deepEqual(app.errors,[]);
 });
@@ -1286,24 +1287,24 @@ test('glass motion dropdown keeps native values, keyboard selection, preview, sp
     assert.ok(fallback.doc.querySelector('label[for="motion-style"]'));assert.deepEqual(app.errors,[]);assert.deepEqual(fallback.errors,[]);
 });
 
-test('one inline filter remains open outside and Escape closes it with focus restored', async t=>{
+test('date toolbar closes on an outside pointer or Escape and does not cover the separate subject panel', async t=>{
     const app=makePopup({store:{savedState:{motionStyle:'off'}}});t.after(()=>app.dom.window.close());
     const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
-    const date=doc.querySelector('#date-accordion'),summary=date.querySelector('summary');
-    assert.ok(date.querySelector('#quick-filter-panel .date-content'));
-    assert.ok(date.querySelector('#quick-filter-panel #profile-menu'));
+    const date=doc.querySelector('#date-accordion'),summary=date.querySelector('summary'),profile=doc.querySelector('#profile-accordion');
     summary.click();assert.equal(date.open,true);
-    doc.querySelector('#settings-button').dispatchEvent(new w.MouseEvent('pointerdown',{bubbles:true}));assert.equal(date.open,true);
-    date.querySelector('.date-btn').focus();
+    doc.querySelector('#settings-button').dispatchEvent(new w.MouseEvent('pointerdown',{bubbles:true}));assert.equal(date.open,false);
+    summary.click();date.querySelector('.date-btn').focus();
     date.querySelector('.date-btn').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
     assert.equal(date.open,false);assert.equal(doc.activeElement,summary);
+    summary.click();profile.querySelector('summary').click();assert.equal(date.open,false);assert.equal(profile.open,true);
+    summary.click();assert.equal(date.open,true);assert.equal(profile.open,false);
 });
 
 test('status and detention details remain readable if compact popover enhancement is unavailable', async t=>{
     const app=makePopup({failCompactPopover:true,now:new Date(2026,11,10,12)});t.after(()=>app.dom.window.close());
     const d=app.doc;await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
     assert.equal(d.querySelector('#brand-title-group').classList.contains('is-fallback'),true);
-    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.18.2 Alpha');
+    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.18.1');
     assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,false);
     assert.equal(d.querySelector('#sync-info-button').getAttribute('aria-describedby'),'sync-details');
     assert.equal(d.querySelector('#sync-info-anchor').classList.contains('is-fallback'),true);
@@ -1320,7 +1321,7 @@ test('version is a real immediate hover/focus popover, with click and Escape, no
     const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
     const title=doc.querySelector('#brand-title'),anchor=doc.querySelector('#brand-title-group'),tip=doc.querySelector('#brand-version-info');
     assert.equal(title.textContent,'Better.SMS');assert.equal(title.getAttribute('title'),null);
-    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.18.2 Alpha');assert.equal(tip.textContent,'BetterSMS 1.18.2 Alpha');
+    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.18.1');assert.equal(tip.textContent,'BetterSMS 1.18.1');
     assert.equal(tip.hidden,true);anchor.dispatchEvent(new w.Event('pointerenter'));assert.equal(tip.hidden,false);
     anchor.dispatchEvent(new w.Event('pointerleave'));assert.equal(tip.hidden,true);
     title.focus();assert.equal(tip.hidden,false);assert.equal(title.getAttribute('aria-expanded'),'true');

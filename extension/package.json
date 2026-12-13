@@ -1,12 +1,11 @@
 {
   "name": "better-sms-extension",
-  "version": "1.18.2",
+  "version": "1.18.1",
   "private": true,
   "description": "Better.SMS Chrome extension and parser tests",
   "scripts": {
     "test": "node --test",
-    "check": "node --check content.js && node --check homework-parser.js && node --check date-utils.js && node --check sms-document.js && node --check sms-client.js && node --check subject-filter.js && node --check analysis-utils.js && node --check analysis-ui.js && node --check popup.js && node --check calendar-parser.js && node --check calendar-client.js && node --check calendar-ui.js && node --check compact-popover.js && node --check tutorial.js && node --check tutorial-background.js && node --check ui-feedback.js && node --check motion.js && node --check glass-nav.js && node --check date-picker.js && node --check subject-picker.js && node --check global-motion.js && node --check tools/browser-smoke.cjs && node --check tools/refinements-smoke.cjs && node --check tools/bugfix-smoke.cjs && node --check tools/ambient-1181-smoke.cjs && node --check tools/subject-1181-smoke.cjs && node --check tools/quick-filter-1182-smoke.cjs",
-    "test:alpha": "node --test tests/subject-panel-1181.test.js tests/layout.test.js && node --test --test-name-pattern='date controls start collapsed|combined inline panel|combined panel remains usable|glass date controls preserve|native date controls and saved|glass subject controls retain|native subject controls and saved|one inline filter remains open|analysis date accordion|status and detention details remain readable|version is a real immediate|Liquid Glass setting produces|three-stop speed slider' tests/popup.test.js && node --test --test-name-pattern='visible HTML contains|subject menu shows' tests/calendar.test.js"
+    "check": "node --check content.js && node --check homework-parser.js && node --check date-utils.js && node --check sms-document.js && node --check sms-client.js && node --check subject-filter.js && node --check analysis-utils.js && node --check analysis-ui.js && node --check popup.js && node --check calendar-parser.js && node --check calendar-client.js && node --check calendar-ui.js && node --check compact-popover.js && node --check tutorial.js && node --check tutorial-background.js && node --check ui-feedback.js && node --check motion.js && node --check glass-nav.js && node --check date-picker.js && node --check subject-picker.js && node --check global-motion.js && node --check tools/browser-smoke.cjs && node --check tools/refinements-smoke.cjs && node --check tools/bugfix-smoke.cjs && node --check tools/ambient-1181-smoke.cjs && node --check tools/subject-1181-smoke.cjs"
   },
   "devDependencies": {
     "jsdom": "^26.1.0"

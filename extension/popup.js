@@ -5,7 +5,7 @@
     const DATE = BetterSMSDateUtils;
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
-    const VERSION = '1.18.2';
+    const VERSION = '1.18.0';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -697,7 +697,7 @@
 
     function closeQuickDate() {
         const details = $('date-accordion');
-        const targetOpen = globalMotion && details.dataset.uiOpen != null ? details.dataset.uiOpen === 'true' : details.open;
+        const targetOpen = details.dataset.uiOpen == null ? details.open : details.dataset.uiOpen === 'true';
         if (!targetOpen) return;
         if (globalMotion) globalMotion.close(details);
         else { details.open = false; details.dataset.uiOpen = 'false'; }
@@ -721,31 +721,102 @@
         }
         if (focus) $(`tab-${name}`).focus();
     }
-    function bindEvents() {
-        const quickFilter = $('date-accordion');
-        const quickSummary = quickFilter.querySelector('summary');
-        // This is an inline disclosure, not a floating panel: selecting a date
-        // keeps it open so the user can also adjust subjects in the same place.
-        quickSummary.addEventListener('click', () => {
-            const open = globalMotion && quickFilter.dataset.uiOpen != null ? quickFilter.dataset.uiOpen === 'true' : quickFilter.open;
-            if (!open) return;
-            if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
-            if (datePicker && datePicker.isOpen()) datePicker.close(false, true);
-        });
-        quickFilter.addEventListener('toggle', () => {
-            // Native details remains usable if the motion helper is unavailable.
-            if (!globalMotion) {
-                quickFilter.dataset.uiOpen = String(quickFilter.open);
-                quickSummary.setAttribute('aria-expanded', String(quickFilter.open));
-            }
-            if (!quickFilter.open) {
-                if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
+    // Keep the real details/summary and controls; only animate their visual
+    // popover. No subject values or filtering behaviour are changed.
+    function bindProfileMenuMotion() {
+        const details = $('profile-accordion');
+        const summary = details.querySelector('summary');
+        const panel = $('profile-menu');
+        let targetOpen = details.open;
+        let active = null;
+        const hiddenFrame = { opacity: 0, transform: 'translateY(-6px)' };
+        const visibleFrame = { opacity: 1, transform: 'translateY(0)' };
+
+        function settle() {
+            const previous = active;
+            active = null;
+            if (previous) previous.cancel();
+            details.open = targetOpen;
+            summary.setAttribute('aria-expanded', String(targetOpen));
+            panel.removeAttribute('inert');
+            panel.removeAttribute('aria-hidden');
+        }
+        function request(open) {
+            if (open) {
+                if (globalMotion) globalMotion.close($('date-accordion'));
+                else $('date-accordion').open = false;
                 if (datePicker && datePicker.isOpen()) datePicker.close(false, true);
             }
+            if (!open && subjectPicker) subjectPicker.close(false, true);
+            const wasVisible = details.open;
+            let from = null;
+            if (active && wasVisible) {
+                const computed = getComputedStyle(panel);
+                from = { opacity: computed.opacity, transform: computed.transform === 'none' ? 'translateY(0)' : computed.transform };
+            }
+            const previous = active;
+            active = null;
+            if (previous) previous.cancel();
+            targetOpen = open;
+            summary.setAttribute('aria-expanded', String(open));
+            if (open) {
+                details.open = true;
+                panel.removeAttribute('inert');
+                panel.removeAttribute('aria-hidden');
+            } else {
+                if (panel.contains(document.activeElement)) summary.focus({ preventScroll: true });
+                panel.setAttribute('inert', '');
+                panel.setAttribute('aria-hidden', 'true');
+            }
+            const motion = globalThis.BetterSMSMotion;
+            if ((!wasVisible && !open) || state.motionStyle === 'off' || !motion || motion.reducedMotion() || typeof panel.animate !== 'function') {
+                settle(); return;
+            }
+            try {
+                const animation = panel.animate([from || (open ? hiddenFrame : visibleFrame), open ? visibleFrame : hiddenFrame], {
+                    duration: motion.SPEEDS[motion.validSpeed(state.motionSpeed)],
+                    easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'both'
+                });
+                active = animation;
+                animation.id = 'better-sms-profile-menu';
+                if (typeof animation.addEventListener !== 'function') { settle(); return; }
+                const completed = () => { if (active === animation) settle(); };
+                animation.addEventListener('finish', completed, { once: true });
+                animation.addEventListener('cancel', completed, { once: true });
+            } catch (_error) { settle(); }
+        }
+        summary.addEventListener('click', event => {
+            // Summary still supports mouse, Enter and Space; we delay only the
+            // actual close so the same live controls can fade out first.
+            event.preventDefault();
+            request(!targetOpen);
         });
+        details.addEventListener('toggle', () => {
+            // Respect an external change to the native details element too.
+            if (active) return;
+            targetOpen = details.open;
+            if (!targetOpen && subjectPicker) subjectPicker.close(false, true);
+            summary.setAttribute('aria-expanded', String(targetOpen));
+        });
+        return { settle, close:() => request(false) };
+    }
+
+    function bindEvents() {
+        const profileMenu = bindProfileMenuMotion();
+        const settleProfileMenu = profileMenu.settle;
+        // These are separate entries in one toolbar. Only one floating panel
+        // is open at once, so neither obscures the other on a narrow screen.
+        $('date-accordion').querySelector('summary').addEventListener('click', () => {
+            const d = $('date-accordion');
+            const open = d.dataset.uiOpen == null ? d.open : d.dataset.uiOpen === 'true';
+            if (!open) profileMenu.close();
+        });
+        document.addEventListener('pointerdown', event => {
+            if (!$('date-accordion').contains(event.target) && !(datePicker && datePicker.contains(event.target))) closeQuickDate();
+        }, true);
         document.addEventListener('keydown', event => {
-            if (event.key === 'Escape' && quickFilter.contains(document.activeElement)) {
-                event.preventDefault(); closeQuickDate(); quickSummary.focus({ preventScroll:true });
+            if (event.key === 'Escape' && $('date-accordion').contains(document.activeElement)) {
+                closeQuickDate(); $('date-accordion').querySelector('summary').focus({ preventScroll:true });
             }
         });
         const profileFields = { 'profile-math': 'mathGroup', 'profile-x1': 'x1', 'profile-x2': 'x2', 'profile-x3': 'x3' };
@@ -757,6 +828,7 @@
         document.querySelectorAll('.date-btn').forEach(button => button.addEventListener('click', () => {
             state.dateFilter = button.dataset.dateFilter; uiMessage = '';
             saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
+            if ($('date-accordion').contains(button)) closeQuickDate();
         }));
         function applyCustomDate(inputId) {
             const selected = $(inputId).value;
@@ -767,6 +839,7 @@
             }
             state.customDate = selected; state.dateFilter = 'CUSTOM'; uiMessage = '';
             saveState(); renderControls(); renderRecords(); animateResults(); renderStatus(); maybeFetchEarlier();
+            if (inputId === 'custom-date') closeQuickDate();
         }
         $('apply-custom-date').addEventListener('click', () => applyCustomDate('custom-date'));
         $('analysis-apply-custom-date').addEventListener('click', () => applyCustomDate('analysis-custom-date'));
@@ -800,7 +873,7 @@
             // only our own in-flight animations. Saved style/speed stay intact.
             document.documentElement.dataset.lowPerformance = String(state.lowPerformance);
             if (state.lowPerformance) {
-                if (globalMotion) globalMotion.settle();
+                settleProfileMenu(); if (globalMotion) globalMotion.settle();
                 if (globalThis.BetterSMSMotion) globalThis.BetterSMSMotion.cancelOwnedAnimations();
             }
             saveState(); renderMotionControls();
@@ -808,7 +881,7 @@
         $('motion-style').addEventListener('change', event => {
             state.motionStyle = globalThis.BetterSMSMotion.validStyle(event.target.value);
             if (state.motionStyle === 'off') {
-                if (globalMotion) globalMotion.settle();
+                settleProfileMenu(); if (globalMotion) globalMotion.settle();
                 if (globalThis.BetterSMSMotion) globalThis.BetterSMSMotion.cancelUIAnimations();
             }
             saveState(); renderMotionControls(); previewMotion();
@@ -825,7 +898,7 @@
         if (typeof window.matchMedia === 'function') {
             const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
             if (preference && typeof preference.addEventListener === 'function') preference.addEventListener('change', event => {
-                if (event.matches) { if (globalMotion) globalMotion.settle(); }
+                if (event.matches) { settleProfileMenu(); if (globalMotion) globalMotion.settle(); }
                 renderMotionControls();
             });
         }
