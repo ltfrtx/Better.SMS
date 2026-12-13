@@ -11,7 +11,7 @@
 ![Chrome / Chromium](https://img.shields.io/badge/Chrome%20%2F%20Chromium-Extension-475569)
 ![Chrome Extension](https://img.shields.io/badge/Better.SMS-Desktop-0284c7)
 
-[下載最新版本](https://github.com/ltfrtx/Better.SMS/releases/latest) · [使用指南](docs/guide.md) · [所有版本](https://github.com/ltfrtx/Better.SMS/releases) · [BetterSMS 網站](https://bettersms.pages.dev/](https://bettersms-website.vercel.app))
+[下載最新版本](https://github.com/ltfrtx/Better.SMS/releases/latest) · [使用指南](docs/guide.md) · [所有版本](https://github.com/ltfrtx/Better.SMS/releases) · [BetterSMS 網站](https://bettersms-website.vercel.app)
 
 </div>
 
