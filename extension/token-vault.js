@@ -65,16 +65,29 @@
                 if (!tokenValue || tokenValue.length > 4096 || /\s/.test(tokenValue) || /^Bearer\s/i.test(tokenValue)) {
                     throw new Error('請輸入權杖本身，不要包含 Bearer、換行或空白內容。');
                 }
-                if (remember) {
-                    // Remove an older session token first so it cannot shadow
-                    // the newly saved persistent value.
-                    if (session) await remove(session, [TOKEN_KEY]);
-                    await set(local, { [TOKEN_KEY]: tokenValue });
-                } else {
-                    if (!session) throw new Error('此瀏覽器不支援工作階段儲存；請更新 Chrome 或選擇本機保存。');
-                    // Never silently fall back to disk for a session choice.
-                    await remove(local, [TOKEN_KEY]);
-                    await set(session, { [TOKEN_KEY]: tokenValue });
+                if (!remember && !session) throw new Error('此瀏覽器不支援工作階段儲存；請更新 Chrome 或選擇本機保存。');
+                // Snapshot both existing slots before changing either one. A
+                // failed new persistent write must not discard a legacy
+                // session-only token; rollback both areas if a later step fails.
+                const oldLocal = await get(local, [TOKEN_KEY]);
+                const oldSession = session ? await get(session, [TOKEN_KEY]) : null;
+                const restore = async (area, old) => {
+                    if (Object.prototype.hasOwnProperty.call(old, TOKEN_KEY)) await set(area, { [TOKEN_KEY]: old[TOKEN_KEY] });
+                    else await remove(area, [TOKEN_KEY]);
+                };
+                try {
+                    if (remember) {
+                        await set(local, { [TOKEN_KEY]: tokenValue });
+                        if (session) await remove(session, [TOKEN_KEY]);
+                    } else {
+                        // Never silently fall back to disk for a session choice.
+                        await set(session, { [TOKEN_KEY]: tokenValue });
+                        await remove(local, [TOKEN_KEY]);
+                    }
+                } catch (_error) {
+                    const results = await Promise.allSettled([restore(local, oldLocal), session ? restore(session, oldSession) : Promise.resolve()]);
+                    if (results.some(result => result.status === 'rejected')) throw new Error('未能確認權杖是否部分更新；請檢查儲存權限並重試。');
+                    throw new Error('未能儲存權杖；原有權杖已保留。');
                 }
             });
         }

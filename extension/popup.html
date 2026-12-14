@@ -914,8 +914,8 @@
   <div class="header">
     <div class="header-main">
       <div id="brand-title-group" class="header-title-group">
-        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.19.3" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
-        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.19.3</div>
+        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.19.4" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
+        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.19.4</div>
       </div>
       <nav id="header-breadcrumb" class="header-breadcrumb" aria-label="目前頁面">
         <span class="breadcrumb-brand">BetterSMS</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
@@ -954,8 +954,7 @@
       <summary>輸入唯讀 API 權杖（可稍後設定）</summary>
       <label for="setup-api-token">學校 SMS 的唯讀 API 權杖</label>
       <input id="setup-api-token" class="api-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="只輸入權杖，不加 Bearer">
-      <label class="api-remember"><input id="setup-api-remember" type="checkbox"><span>記住在此 Chrome 設定檔（非加密密碼庫）</span></label>
-      <p class="sync-setup-note">不勾選時只在目前瀏覽器工作階段保留。請確認權杖與 SMS 登入屬同一班別。</p>
+      <p class="sync-setup-note">儲存在此 Chrome 設定檔，未加密。</p>
     </details>
     <p class="sync-setup-note">留堂仍使用已登入的 SMS 網頁。已有設定和勾選會保留。</p>
     <p id="sync-setup-status" class="sync-setup-note" role="status" aria-live="polite"></p>
@@ -1125,8 +1124,7 @@
         <summary>唯讀 API 權杖</summary>
         <label for="settings-api-token">輸入或更換權杖</label>
         <input id="settings-api-token" class="api-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="只輸入權杖，不加 Bearer">
-        <label class="api-remember"><input id="settings-api-remember" type="checkbox"><span>記住在此 Chrome 設定檔（非加密密碼庫）</span></label>
-        <p class="settings-help">不勾選時只在目前瀏覽器工作階段保留。請確認權杖和登入 SMS 的帳號屬同一班別。</p>
+        <p class="settings-help">保存在此 Chrome 設定檔，未加密。</p>
         <div class="api-token-actions"><button id="save-api-token" class="small-button" type="button">儲存權杖</button><button id="delete-api-token" class="small-button" type="button">刪除權杖</button></div>
         <p id="api-token-status" class="api-token-status" role="status" aria-live="polite">尚未設定 API 權杖。</p>
       </details>

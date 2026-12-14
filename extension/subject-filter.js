@@ -245,7 +245,9 @@
         // Explicit M1/M2 entries can occasionally be filed as Other.
         const otherModule = /^(?:OTHER|其他)$/.test(subject) &&
             /^\s*[*\[(（-]*\s*(?:M\s*[12]|MODULE\s*[12])\b/.test(normalize(record.content));
+        if (subject === 'OTHERS') return result(true);
         if (isMathSubject(record.subject) || otherModule) return filterMath(record, profile);
+        if (/^(?:OTHER|其他)$/.test(subject)) return result(true);
         return filterElective(record, profile);
     }
 

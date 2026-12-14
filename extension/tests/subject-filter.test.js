@@ -35,11 +35,12 @@ test('common subjects always show, but Chinese History is an elective', () => {
     assert.equal(visible(item('中國歷史', 'WCL', 'X2'), { ...profile, x2: 'CHIS' }), true);
 });
 
-test('other and unknown compulsory subjects are kept with a warning, even with an elective teacher', () => {
-    for (const entry of [item('Other', 'HWS'), item('CSD', 'YMT'), item('Integrated Science', 'LWY')]) {
-        const answer = filter.evaluate(entry, profile);
-        assert.equal(answer.visible, true);
-        assert.match(answer.warning, /核對/);
+test('Other and Others stay visible without a false timetable warning; truly unknown subjects still warn', () => {
+    for (const entry of [item('Other', 'HWS'), item('Others', 'YMT', 'X1 fictional'), item('其他', 'LWY')]) {
+        assert.deepEqual(filter.evaluate(entry, profile), { visible:true, warning:'' });
+    }
+    for (const entry of [item('CSD', 'YMT'), item('Integrated Science', 'LWY')]) {
+        const answer = filter.evaluate(entry, profile);assert.equal(answer.visible,true);assert.match(answer.warning,/核對/);
     }
 });
 
@@ -172,4 +173,19 @@ test('CHIST display abbreviation maps back to the unchanged CHIS stored value',(
     assert.equal(filter.evaluate(item('CHIST','DEMO'),own).visible,true);
     assert.equal(filter.evaluate(item('CHIST','DEMO'),other).visible,false);
     assert.equal(filter.isCommonSubject('CHIST'),false);
+});
+
+test('Others is always visible for every selected group and explicit X/M content; singular legacy M1/M2 is unchanged', () => {
+    for (const mathGroup of ['ALL','Gp1','Gp2','Gp3','Gp4','Gp5','Gp6']) {
+        for (const content of ['', 'X1 fictional work', 'X2 M1 fictional', 'M2: fictional', '*M1: fictional']) {
+            for (const teacher of ['', 'CPC', 'SYT', 'FHM']) {
+                const selection={mathGroup,x1:'HIST',x2:'CHEM',x3:'ICT'};
+                for (const alias of ['Others','others',' Ｏｔｈｅｒｓ ']) {
+                    assert.deepEqual(filter.evaluate(item(alias,teacher,content),selection),{visible:true,warning:''});
+                }
+            }
+        }
+        assert.equal(filter.evaluate(item('Other','CPC','M1: fictional'),{...profile,mathGroup}).visible,['ALL','Gp1'].includes(mathGroup));
+        assert.equal(filter.evaluate(item('其他','SYT','M2: fictional'),{...profile,mathGroup}).visible,['ALL','Gp2'].includes(mathGroup));
+    }
 });

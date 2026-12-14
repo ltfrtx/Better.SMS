@@ -6,7 +6,7 @@
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
     const BRIDGE = globalThis.BetterSMSCompletionBridge;
-    const VERSION = '1.19.3';
+    const VERSION = '1.19.4';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -1080,8 +1080,8 @@
         try {
             const mode = await vault.status();
             status.classList.remove('is-error');
-            status.textContent = mode === 'local' ? '已設定：保存在此 Chrome 設定檔（非加密密碼庫）。' :
-                mode === 'session' ? '已設定：只在目前瀏覽器工作階段使用。' : '尚未設定 API 權杖。';
+            status.textContent = mode === 'local' ? '已儲存。' :
+                mode === 'session' ? '本次已設定；重新開啟 Chrome 後需重新儲存。' : '尚未設定。';
             setWarningGroup('token-status', '設定・權杖', []);
         } catch (_error) {
             status.classList.remove('is-error'); status.textContent = '權杖狀態：—';
@@ -1095,6 +1095,7 @@
             setWarningGroup('preference', '設定・同步方式', []);
             syncPreference = value;
             $('sync-preference').value = value;
+            if (subjectPicker) subjectPicker.refresh('sync-preference');
             $('sync-setup').hidden = true;
             if (calendarUI && calendarUI.sourceChanged) calendarUI.sourceChanged();
             void syncRecords();
@@ -1119,7 +1120,7 @@
             button.disabled = true; setupStatus.classList.remove('is-error'); setupStatus.textContent = '正在儲存…';
             try {
                 const input = $('setup-api-token');
-                if (input.value.trim()) { suspendCredentialRequests(); await vault.save(input.value, $('setup-api-remember').checked); input.value = ''; }
+                if (input.value.trim()) { suspendCredentialRequests(); await vault.save(input.value, true); input.value = ''; }
                 await setSyncPreference(selected.value);
                 setupStatus.textContent = '';
                 $('setup-api-token').removeAttribute('aria-invalid');
@@ -1139,6 +1140,7 @@
             try { await setSyncPreference(value); }
             catch (_error) {
                 event.target.value = syncPreference;
+                if (subjectPicker) subjectPicker.refresh('sync-preference');
                 const text = '未能儲存同步方式，請重試。';
                 setWarningGroup('preference', '設定・同步方式', [{ text, severity:'error', actionLabel:'前往設定',
                     action:() => focusWarningSetting('sync-preference') }]);
@@ -1149,7 +1151,7 @@
             const input = $('settings-api-token'), status = $('api-token-status');
             try {
                 suspendCredentialRequests();
-                await vault.save(input.value, $('settings-api-remember').checked); input.value = '';
+                await vault.save(input.value, true); input.value = '';
                 input.removeAttribute('aria-invalid'); setWarningGroup('token-action', '設定・權杖', []);
                 await refreshTokenStatus();
                 if (calendarUI && calendarUI.sourceChanged) calendarUI.sourceChanged();
@@ -1184,7 +1186,8 @@
     function focusWarningSetting(targetId, detailsId) {
         if ($('settings-panel').hidden) $('settings-button').click();
         if (detailsId && $(detailsId)) $(detailsId).open = true;
-        const target = $(targetId);
+        const native = $(targetId);
+        const target = native && native.hidden && $(`${targetId}-glass-trigger`) || native;
         if (target) { if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block:'center' }); target.focus({ preventScroll:true }); }
     }
     function focusWarningDate(inputId) {
@@ -1495,6 +1498,7 @@
             const configured = selected === 'api' || selected === 'html';
             syncPreference = configured ? selected : 'html';
             $('sync-preference').value = syncPreference;
+            if (subjectPicker) subjectPicker.refresh('sync-preference');
             $('sync-setup').hidden = configured;
             void refreshTokenStatus();
             // Persist legacy-field migration without altering groups or completion ticks.

@@ -79,7 +79,7 @@ function change(w,el,value) {el.value=value;el.dispatchEvent(new w.Event('change
 function apiCalls(app,pathPart='') {return app.calls.filter(x=>x.url.includes('/api/v1/')&&x.url.includes(pathPart));}
 function synced(app,source) {return app.doc.querySelector('#sync-status').classList.contains('synced')&&app.doc.querySelector('#sync-status').textContent.includes(source);}
 
-test('first-run API selection, session token and old homework/reminder ticks survive both source switches',async t=>{
+test('first-run API selection persists a token and old homework/reminder ticks survive both source switches',async t=>{
     const app=makeApp({local:{completedHomeworkMap:{[oldHw]:true,[oldRem]:true},savedState:{dateFilter:'ALL',motionStyle:'off'}}});
     t.after(()=>app.dom.window.close());const {doc,w,local,session}=app;
     await waitFor(()=>synced(app,'SMS'));assert.equal(doc.querySelector('#sync-setup').hidden,false);
@@ -89,7 +89,7 @@ test('first-run API selection, session token and old homework/reminder ticks sur
     doc.querySelector('#sync-setup-confirm').click();
     await waitFor(()=>synced(app,'API') && local[preferenceKey]==='api');
     assert.equal(doc.querySelector('#sync-setup').hidden,true);
-    assert.equal(session[tokenKey],'FAKE_SESSION_TOKEN');assert.equal(local[tokenKey],undefined);
+    assert.equal(local[tokenKey],'FAKE_SESSION_TOKEN');assert.equal(session[tokenKey],undefined);
     assert.equal(local.recordsSchemaVersion,3,'older versions must not interpret API rows as HTML cache');
     assert.equal(doc.querySelector('#hw-list input.hw-checkbox').checked,true);
     assert.equal(doc.querySelector('#reminder-list input.hw-checkbox').checked,true);
@@ -128,9 +128,9 @@ test('both fallback directions report the source without disclosing the token or
 test('settings explicitly remember a token locally, then delete it from both areas',async t=>{
     const app=makeApp({local:{[preferenceKey]:'html'}});t.after(()=>app.dom.window.close());const {doc,local,session}=app;
     await waitFor(()=>synced(app,'SMS'));
-    doc.querySelector('#settings-api-token').value='FAKE_PERSISTENT_TOKEN';doc.querySelector('#settings-api-remember').checked=true;
+    doc.querySelector('#settings-api-token').value='FAKE_PERSISTENT_TOKEN';assert.equal(doc.querySelector('#settings-api-remember'),null);
     doc.querySelector('#save-api-token').click();await waitFor(()=>local[tokenKey]==='FAKE_PERSISTENT_TOKEN');
-    await waitFor(()=>doc.querySelector('#api-token-status').textContent.includes('非加密密碼庫'));
+    await waitFor(()=>doc.querySelector('#api-token-status').textContent.includes('已儲存'));
     assert.equal(session[tokenKey],undefined);assert.equal(doc.querySelector('#settings-api-token').value,'');
     doc.querySelector('#delete-api-token').click();await waitFor(()=>local[tokenKey]===undefined&&doc.querySelector('#api-token-status').textContent.includes('尚未設定'));
     assert.equal(session[tokenKey],undefined);assert.equal(local[preferenceKey],'html');
@@ -643,4 +643,30 @@ test('tutorial save failure joins the warning center and successful retry clears
     await waitFor(()=>!doc.querySelector('[data-warning-group=tutorial]'));
     assert.match(doc.querySelector('[data-warning-group=sync]').textContent,/首日資料可能不完整/);
     assert.deepEqual(app.errors,[]);
+});
+
+test('an existing session-only key is not silently persisted on upgrade; saving replaces it persistently',async t=>{
+    const app=makeApp({local:{[preferenceKey]:'api'},session:{[tokenKey]:'FAKE_LEGACY_SESSION'}});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'API'));
+    await waitFor(()=>app.doc.querySelector('#api-token-status').textContent.includes('重新開啟'));
+    assert.equal(app.local[tokenKey],undefined);assert.equal(app.session[tokenKey],'FAKE_LEGACY_SESSION');
+    app.doc.querySelector('#settings-api-token').value='FAKE_NEW_PERSISTENT';app.doc.querySelector('#save-api-token').click();
+    await waitFor(()=>app.local[tokenKey]==='FAKE_NEW_PERSISTENT'&&app.session[tokenKey]===undefined);
+    app.doc.querySelector('#delete-api-token').click();await waitFor(()=>app.local[tokenKey]===undefined);
+    assert.equal(app.session[tokenKey],undefined);
+});
+
+test('glass sync source reflects the persisted option and selection dispatches the original change',async t=>{
+    const app=makeApp({local:{[preferenceKey]:'api'},session:{[tokenKey]:'FAKE_PICKER_TOKEN'}});
+    t.after(()=>app.dom.window.close());await waitFor(()=>synced(app,'API'));
+    const {doc,w}=app,select=doc.querySelector('#sync-preference'),trigger=doc.querySelector('#sync-preference-glass-trigger');
+    assert.equal(select.hidden,true);assert.match(trigger.textContent,/API 優先/);
+    assert.deepEqual([...select.options].map(o=>o.value),['html','api']);
+    let changes=0;select.addEventListener('change',()=>changes++);
+    // jsdom does not compute geometry; provide only the synthetic picker bounds.
+    trigger.getClientRects=()=>[{x:5,y:5,width:200,height:38}];
+    trigger.click();assert.equal(doc.querySelector('#better-sms-subject-picker').dataset.picker,'sync');
+    doc.querySelector('#better-sms-subject-options [data-index="0"]').click();
+    await waitFor(()=>app.local[preferenceKey]==='html');assert.equal(changes,1);assert.equal(select.value,'html');
+    assert.match(trigger.textContent,/SMS 網頁優先/);assert.equal(doc.activeElement,trigger);
 });
