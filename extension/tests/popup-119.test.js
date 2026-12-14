@@ -40,6 +40,7 @@ function makeApp(options={}) {
     const dom=new JSDOM(markup,{url:'https://extension.test/popup.html',runScripts:'outside-only',virtualConsole});
     const w=dom.window, Real=w.Date, fixed=new Real('2026-12-10T04:00:00Z').getTime();
     w.Date=class extends Real {constructor(...args){super(...(args.length?args:[fixed]));}static now(){return fixed;}};
+    if(options.tutorialDone) w.BetterSMSTutorial={isOpen:()=>false,decisionMade:()=>true,ensureStarted:()=>{}};
     if(options.locks)Object.defineProperty(w.navigator,'locks',{value:options.locks,configurable:true});
     function area(name,store) {
         return {
@@ -79,11 +80,17 @@ function change(w,el,value) {el.value=value;el.dispatchEvent(new w.Event('change
 function apiCalls(app,pathPart='') {return app.calls.filter(x=>x.url.includes('/api/v1/')&&x.url.includes(pathPart));}
 function synced(app,source) {return app.doc.querySelector('#sync-status').classList.contains('synced')&&app.doc.querySelector('#sync-status').textContent.includes(source);}
 
-test('first-run API selection persists a token and old homework/reminder ticks survive both source switches',async t=>{
-    const app=makeApp({local:{completedHomeworkMap:{[oldHw]:true,[oldRem]:true},savedState:{dateFilter:'ALL',motionStyle:'off'}}});
+test('first-run API selection waits for saving and old homework/reminder ticks survive both source switches',async t=>{
+    const fixtureDom=new JSDOM(htmlBody('2026-12-10'));
+    const oldCache=require('../sms-document.js').parseDocument(fixtureDom.window.document,'2026-12-10');
+    fixtureDom.window.close();
+    const app=makeApp({tutorialDone:true,local:{...oldCache,recordsSchemaVersion:2,isSynced:true,
+        completedHomeworkMap:{[oldHw]:true,[oldRem]:true},savedState:{dateFilter:'ALL',fromDate:'2026-12-10',motionStyle:'off'}}});
     t.after(()=>app.dom.window.close());const {doc,w,local,session}=app;
-    await waitFor(()=>synced(app,'SMS'));assert.equal(doc.querySelector('#sync-setup').hidden,false);
-    assert.equal(doc.querySelector('#hw-list input.hw-checkbox').checked,true);
+    await waitFor(()=>!doc.querySelector('#sync-setup').hidden);
+    assert.equal(app.calls.length,0,'no preselection fetch');
+    assert.equal(doc.querySelector('#hw-list input.hw-checkbox'),null,'cached records remain hidden');
+    assert.equal(local.completedHomeworkMap[oldHw],true,'old ticks stay stored');
     doc.querySelector('input[name="sync-setup-choice"][value="api"]').click();
     doc.querySelector('#setup-api-token').value='FAKE_SESSION_TOKEN';
     doc.querySelector('#sync-setup-confirm').click();

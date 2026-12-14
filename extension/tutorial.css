@@ -50,7 +50,8 @@ html[data-theme="dark"] .tutorial-replay-copy small { color: #b5c6d8; }
 .tutorial-card:focus-visible { box-shadow: 0 0 0 3px #7dd3fc, 0 18px 60px rgba(5, 20, 35, .34); }
 .tutorial-eyebrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .tutorial-brand { display: inline-flex; align-items: center; gap: 8px; color: #0369a1; font-size: 12px; font-weight: 750; letter-spacing: .02em; }
-.tutorial-brand-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; color: white; background: #0284c7; border-radius: 9px; font-size: 11px; letter-spacing: 0; }
+.tutorial-brand-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; color: white; background: #0284c7; border-radius: 9px; }
+.tutorial-brand-mark svg { width: 18px; height: 18px; }
 .tutorial-progress { color: #61768d; font-size: 12px; font-weight: 650; white-space: nowrap; }
 .tutorial-card h3 { margin: 0 0 8px; color: #10243b; font-size: 20px; line-height: 1.3; }
 .tutorial-description { margin: 0; color: #435970; font-size: 14px; line-height: 1.55; }

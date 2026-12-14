@@ -6,7 +6,7 @@
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
     const BRIDGE = globalThis.BetterSMSCompletionBridge;
-    const VERSION = '1.19.4';
+    const VERSION = '1.20.0';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -43,7 +43,7 @@
         dateFilter: 'ALL', customDate: '', fromDate: '',
         mathGroup: 'ALL', x1: 'ALL', x2: 'ALL', x3: 'ALL',
         viewMode: 'tabs', activeTab: 'homework', theme: 'light',
-        motionStyle: 'slide', motionSpeed: 'normal', lowPerformance: false
+        motionStyle: 'glass', motionSpeed: 'normal', lowPerformance: false
     };
 
     let state = { ...DEFAULT_STATE };
@@ -89,6 +89,87 @@
     let subjectPicker = null;
     let globalMotion = null;
     let headerResizeObserver = null;
+    // A source is usable only after the user's selection is actually saved.
+    // Until then cached rows stay in storage/memory, but never reach the UI.
+    let sourceConfigured = false;
+    let initialStorageReady = false;
+    let preferenceRevision = 0;
+    let preferenceWriteInProgress = false;
+    let tutorialWaitTimer = null;
+    let setupInertState = [];
+    let calendarLoading = false;
+
+    function focusableWithin(container) {
+        return [...container.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, a[href], [tabindex="0"]')]
+            .filter(element => {
+                if (element.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+                const closed = element.closest('details:not([open])');
+                return !closed || element.tagName === 'SUMMARY';
+            });
+    }
+    function trapTab(event, container) {
+        if (event.key !== 'Tab') return;
+        const controls = focusableWithin(container);
+        if (!controls.length) { event.preventDefault(); container.focus(); return; }
+        const first = controls[0], last = controls[controls.length - 1];
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === container)) {
+            event.preventDefault(); last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault(); first.focus();
+        }
+    }
+    function showSourceChoice() {
+        const panel = $('sync-setup');
+        $('startup-screen').hidden = true;
+        if (!panel.hidden) return;
+        setupInertState = Array.from(document.body.children)
+            .filter(element => element !== panel && element.tagName !== 'SCRIPT')
+            .map(element => ({ element, inert: element.hasAttribute('inert') }));
+        setupInertState.forEach(({ element }) => element.setAttribute('inert', ''));
+        panel.hidden = false;
+        panel.focus();
+    }
+    function hideSourceChoice() {
+        $('sync-setup').hidden = true;
+        setupInertState.forEach(({ element, inert }) => { if (!inert) element.removeAttribute('inert'); });
+        setupInertState = [];
+    }
+    function reconcileOnboarding() {
+        if (!initialStorageReady) return;
+        const startup = $('startup-screen'), tutorial = globalThis.BetterSMSTutorial;
+        if (sourceConfigured) {
+            if (tutorialWaitTimer) clearTimeout(tutorialWaitTimer);
+            tutorialWaitTimer = null;
+            hideSourceChoice(); startup.hidden = true; return;
+        }
+        if (tutorial && tutorial.isOpen()) {
+            if (tutorialWaitTimer) clearTimeout(tutorialWaitTimer);
+            tutorialWaitTimer = null;
+            hideSourceChoice(); startup.hidden = true; return;
+        }
+        if (tutorial && tutorial.decisionMade()) {
+            if (tutorialWaitTimer) clearTimeout(tutorialWaitTimer);
+            tutorialWaitTimer = null;
+            showSourceChoice(); return;
+        }
+        // Do not treat an empty read as a skipped tutorial: the background's
+        // install event may still be writing pending. Start it safely if that
+        // write does not arrive, rather than syncing with an assumed source.
+        startup.hidden = false;
+        if (!tutorialWaitTimer) tutorialWaitTimer = setTimeout(() => {
+            tutorialWaitTimer = null;
+            if (sourceConfigured || !initialStorageReady) return;
+            const current = globalThis.BetterSMSTutorial;
+            if (current) current.ensureStarted();
+            else {
+                $('startup-status').textContent = '未能載入新手教程，請重新載入插件。';
+                $('startup-retry').hidden = false;
+            }
+        }, 750);
+    }
+    function renderLoading() {
+        $('sync-loading').hidden = !sourceConfigured || !(isFetching || calendarLoading);
+    }
 
     // Warnings stay in memory and never leave this popup. Separate producers
     // own separate groups, so a refresh, validation error, or calendar update
@@ -124,6 +205,11 @@
         const total = groups.reduce((sum, [, group]) => sum + group.items.length, 0);
         const hasError = groups.some(([, group]) => group.items.some(item => item.severity === 'error'));
         indicator.hidden = total === 0;
+        const settingsWarnings = $('settings-view-warnings');
+        if (settingsWarnings) {
+            settingsWarnings.hidden = total === 0;
+            settingsWarnings.textContent = total ? `查看提示（${total > 99 ? '99+' : total}）` : '查看提示';
+        }
         $('sync-warning-count').textContent = total > 99 ? '99+' : String(total || '');
         trigger.dataset.warningLevel = hasError ? 'error' : total ? 'warning' : 'none';
         trigger.setAttribute('aria-label', `${$('sync-status').textContent}；${total ? `有 ${total} 項提示${hasError ? '，包括錯誤' : ''}` : '目前沒有警告'}，查看同步詳情及警告`);
@@ -261,7 +347,7 @@
         delete value.student;
         if (!['light', 'dark'].includes(value.theme)) value.theme = 'light';
         if (value.motionStyle === 'book') value.motionStyle = 'glass'; // Retired effect; preserve speed and other settings.
-        if (!['glass', 'slide', 'fade', 'off'].includes(value.motionStyle)) value.motionStyle = 'slide';
+        if (!['glass', 'slide', 'fade', 'off'].includes(value.motionStyle)) value.motionStyle = 'glass';
         if (!['fast', 'normal', 'slow'].includes(value.motionSpeed)) value.motionSpeed = 'normal';
         value.lowPerformance = value.lowPerformance === true;
         return value;
@@ -402,6 +488,7 @@
     }
 
     function visibleRecords(records) {
+        if (!sourceConfigured) return [];
         return records.reduce((all, item) => {
             if (!DATE.matchesDateFilter(item, state.dateFilter, new Date(), state.customDate)) return all;
             const decision = SUBJECT.evaluate(item, state);
@@ -430,7 +517,8 @@
             const empty = document.createElement('div');
             empty.className = 'empty';
             const label = kind === 'homework' ? '功課' : '提醒';
-            if (!cacheUsable) empty.textContent = '尚未成功載入資料。';
+            if (!sourceConfigured) empty.textContent = '儲存同步方式後才會顯示資料。';
+            else if (!cacheUsable) empty.textContent = '尚未成功載入資料。';
             else if (selectedCoverageMissing()) empty.textContent = '所選日期尚未載入。';
             else if (sourceEndDate) {
                 // A range in the response is not proof the API returned every
@@ -559,6 +647,7 @@
         } else {
             page = '功課'; count = hw.length; detail = `目前篩選內功課 ${count} 項`;
         }
+        if (!sourceConfigured) { count = null; detail = '儲存同步方式後才會顯示資料'; }
         const pageNode = $('breadcrumb-page'), countNode = $('total-count');
         const countText = count === null ? '--' : `${count} 項`;
         if (pageNode.textContent !== page) pageNode.textContent = page;
@@ -573,10 +662,10 @@
         const rem = visibleRecords(reminders);
         renderList('hw-list', hw, 'homework');
         renderList('reminder-list', rem, 'reminders');
-        $('tab-homework-count').textContent = state.viewMode === 'stacked' ? `${hw.length}+${rem.length}` : String(hw.length);
-        $('tab-reminders-count').textContent = String(rem.length);
-        $('homework-section-count').textContent = `${hw.length} 項`;
-        $('reminders-section-count').textContent = `${rem.length} 項`;
+        $('tab-homework-count').textContent = !sourceConfigured ? '--' : state.viewMode === 'stacked' ? `${hw.length}+${rem.length}` : String(hw.length);
+        $('tab-reminders-count').textContent = sourceConfigured ? String(rem.length) : '--';
+        $('homework-section-count').textContent = sourceConfigured ? `${hw.length} 項` : '--';
+        $('reminders-section-count').textContent = sourceConfigured ? `${rem.length} 項` : '--';
         renderHeader(hw, rem);
         renderLayout();
         updateAnalysisWarnings(hw);
@@ -637,8 +726,8 @@
         const firstDayWarning = cacheUsable && sourceEndDate && apiFirstDayUnverified
             ? ' API 首日資料可能不完整，請與 SMS 網頁核對。' : '';
         globalThis.BetterSMSAnalysisUI.render($('analysis-content'), pending, {
-            dataAvailable: cacheUsable,
-            dataIncomplete: Boolean(sourceEndDate || missing),
+            dataAvailable: sourceConfigured && cacheUsable,
+            dataIncomplete: sourceConfigured && Boolean(sourceEndDate || missing),
             filterLabel: $('date-filter-summary').textContent,
             syncMessage: syncMessage + firstDayWarning,
             centralWarnings: true,
@@ -781,6 +870,17 @@
 
     function renderStatus() {
         const badge = $('sync-status');
+        renderLoading();
+        if (!sourceConfigured) {
+            badge.className = 'sync-badge pending'; badge.textContent = '等待選擇同步方式';
+            $('sync-info-button').dataset.status = 'pending';
+            $('last-updated').textContent = '最後更新：尚未同步';
+            $('source-date').textContent = '儲存選擇後才會載入資料';
+            $('sync-detail-status').textContent = '尚未選擇同步方式。';
+            $('refresh').disabled = true;
+            setWarningGroup('sync', '同步及資料來源', []);
+            return;
+        }
         // Error diagnostics describe the most recent attempt, not necessarily
         // the cache on screen. Infer the latter from the stored API range.
         const cachedSource = sourceEndDate ? 'API' : 'SMS 網頁';
@@ -1007,6 +1107,9 @@
         catch (error) { if (signal && signal.aborted) throw error; throw directError || error; }
     }
     async function syncRecords() {
+        // This guard also covers refresh, date changes and retry callbacks:
+        // none can implicitly start the old HTML flow during onboarding.
+        if (!sourceConfigured || !initialStorageReady) return;
         const number = ++requestNumber;
         if (requestController) requestController.abort();
         requestController = new AbortController();
@@ -1088,17 +1191,42 @@
             setWarningGroup('token-status', '設定・權杖', [{ text:'未能讀取權杖狀態；請檢查瀏覽器儲存權限。', severity:'error' }]);
         }
     }
+    function activatePreference(value) {
+        const firstSelection = !sourceConfigured;
+        syncPreference = value;
+        sourceConfigured = true;
+        $('sync-preference').value = value;
+        if (subjectPicker) subjectPicker.refresh('sync-preference');
+        reconcileOnboarding();
+        renderRecords(); renderStatus();
+        if (calendarUI && calendarUI.sourceChanged) {
+            calendarUI.sourceChanged();
+            if (firstSelection && state.activeTab === 'calendar') calendarUI.open();
+        }
+        if (firstSelection) {
+            expandForCurrentFilter();
+            if ($('tutorial-layer').hidden) $(`tab-${state.activeTab}`).focus({ preventScroll:true });
+        }
+        void syncRecords();
+    }
+    async function adoptExternalPreference() {
+        if (!initialStorageReady || sourceConfigured || preferenceWriteInProgress) return;
+        const revision = preferenceRevision;
+        try {
+            const values = await storageGet(['betterSmsSyncPreference119']);
+            if (revision !== preferenceRevision) { void adoptExternalPreference(); return; }
+            const value = values.betterSmsSyncPreference119;
+            if (!sourceConfigured && !preferenceWriteInProgress && ['api', 'html'].includes(value)) activatePreference(value);
+        } catch (_error) { /* Initial screen remains gated; the user can retry. */ }
+    }
     function setSyncPreference(value) {
         const pending = preferenceSaveQueue.catch(() => {}).then(async () => {
             if (!['api', 'html'].includes(value)) throw new Error('請先選擇同步方式。');
-            await storageSet({ betterSmsSyncPreference119: value });
+            preferenceWriteInProgress = true;
+            try { await storageSet({ betterSmsSyncPreference119: value }); }
+            finally { preferenceWriteInProgress = false; }
             setWarningGroup('preference', '設定・同步方式', []);
-            syncPreference = value;
-            $('sync-preference').value = value;
-            if (subjectPicker) subjectPicker.refresh('sync-preference');
-            $('sync-setup').hidden = true;
-            if (calendarUI && calendarUI.sourceChanged) calendarUI.sourceChanged();
-            void syncRecords();
+            activatePreference(value);
         });
         preferenceSaveQueue = pending.catch(() => {});
         return pending;
@@ -1109,6 +1237,9 @@
     }
     function bindSyncSettings() {
         const setupStatus = $('sync-setup-status');
+        document.addEventListener('bettersms:tutorial-state', reconcileOnboarding);
+        $('sync-setup').addEventListener('keydown', event => trapTab(event, $('sync-setup')));
+        $('startup-retry').addEventListener('click', () => location.reload());
         document.querySelectorAll('input[name="sync-setup-choice"]').forEach(radio => radio.addEventListener('change', () => {
             $('sync-setup-confirm').disabled = !document.querySelector('input[name="sync-setup-choice"]:checked');
             if (radio.checked && radio.value === 'api') $('setup-token-details').open = true;
@@ -1128,8 +1259,10 @@
                 await refreshTokenStatus();
             } catch (error) {
                 const text = (error && error.message) || '未能儲存設定，請重試。';
-                setupStatus.classList.remove('is-error'); setupStatus.textContent = '';
-                $('setup-api-token').setAttribute('aria-invalid', 'true');
+                // The warning center is behind this mandatory dialog, so keep
+                // the failure visible here as well without unlocking records.
+                setupStatus.classList.add('is-error'); setupStatus.textContent = text;
+                if ($('setup-api-token').value.trim()) $('setup-api-token').setAttribute('aria-invalid', 'true');
                 setWarningGroup('setup', '首次同步設定', [{ text, severity:'error', actionLabel:'前往設定',
                     action:() => { $('setup-token-details').open = true; $('setup-api-token').focus({ preventScroll:true }); } }]);
                 announceActionWarning('首次同步設定', text);
@@ -1217,7 +1350,7 @@
         const previous = state.activeTab;
         const motion = globalThis.BetterSMSMotion;
         state.activeTab = name; saveState(); renderRecords(); updateAnalysisTimer();
-        if (calendarUI) { if (name === 'calendar') calendarUI.open(); else calendarUI.close(); }
+        if (calendarUI) { if (name === 'calendar' && sourceConfigured && initialStorageReady) calendarUI.open(); else calendarUI.close(); }
         if (previous !== name && motion) {
             const ids = ['lists-panel', 'homework-section', 'reminders-section', 'analysis-section', 'calendar-section'];
             ids.forEach(id => motion.cancel($(id), 'better-sms-tab'));
@@ -1359,30 +1492,52 @@
             if (state.viewMode === 'stacked' && state.activeTab === 'reminders') state.activeTab = 'homework';
             saveState(); renderRecords(); animateResults(); updateAnalysisTimer();
         }));
-        let settingsSequence = 0;
+        let settingsSequence = 0, settingsInertState = [];
         const isSettingsOpen = () => $('settings-button').getAttribute('aria-expanded') === 'true';
-        const showSettings = (open, restoreFocus = true) => {
+        const setSettingsBackgroundInert = open => {
+            if (open && !settingsInertState.length) {
+                settingsInertState = Array.from(document.body.children)
+                    .filter(element => element !== $('settings-panel') && element.tagName !== 'SCRIPT' &&
+                        !['better-sms-date-picker', 'better-sms-subject-picker'].includes(element.id))
+                    .map(element => ({ element, inert:element.hasAttribute('inert') }));
+                settingsInertState.forEach(({ element }) => element.setAttribute('inert', ''));
+            } else if (!open) {
+                settingsInertState.forEach(({ element, inert }) => { if (!inert) element.removeAttribute('inert'); });
+                settingsInertState = [];
+            }
+        };
+        const showSettings = (open, restoreFocus = true, immediate = false) => {
             const panel = $('settings-panel'), trigger = $('settings-button'), stamp = ++settingsSequence;
-            const motion = globalThis.BetterSMSMotion;
+            const motion = globalThis.BetterSMSMotion, rect = trigger.getBoundingClientRect();
+            const width = window.innerWidth, height = window.innerHeight;
+            const x = Math.max(0, Math.min(width, rect.left + rect.width / 2));
+            const y = Math.max(0, Math.min(height, rect.top + rect.height / 2));
+            const radius = Math.ceil(Math.hypot(Math.max(x, width - x), Math.max(y, height - y))) + 4;
+            const small = `circle(0px at ${x}px ${y}px)`, large = `circle(${radius}px at ${x}px ${y}px)`;
             trigger.setAttribute('aria-expanded', String(open));
             if (open) {
+                if (datePicker && datePicker.isOpen()) datePicker.close(false);
+                if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
                 panel.hidden = false; panel.removeAttribute('inert'); panel.removeAttribute('aria-hidden');
                 delete panel.dataset.closing;
-                if (motion) motion.playUI(panel, { id:'settings', factor:.8, frames:[
-                    { opacity:0, transform:'translateY(6px) scale(.985)' }, { opacity:1, transform:'translateY(0) scale(1)' }
+                setSettingsBackgroundInert(true);
+                if (motion) motion.playUI(panel, { id:'settings', frames:[
+                    { opacity:.35, clipPath:small }, { opacity:1, clipPath:large }
                 ] });
                 $('settings-close').focus(); return;
             }
             if (datePicker && datePicker.isOpen()) datePicker.close(false);
             if (subjectPicker && subjectPicker.isOpen()) subjectPicker.close(false, true);
+            setSettingsBackgroundInert(false);
             if (panel.hidden) return;
             panel.setAttribute('inert', ''); panel.setAttribute('aria-hidden', 'true'); panel.dataset.closing = 'true';
             const finish = () => {
                 if (stamp !== settingsSequence || isSettingsOpen()) return;
                 panel.hidden = true; panel.removeAttribute('inert'); panel.removeAttribute('aria-hidden'); delete panel.dataset.closing;
             };
-            const result = motion && motion.playUI(panel, { id:'settings', factor:.8, fill:'both', frames:[
-                { opacity:1, transform:'translateY(0) scale(1)' }, { opacity:0, transform:'translateY(5px) scale(.99)' }
+            if (immediate && motion) motion.cancel(panel, 'better-sms-ui-settings');
+            const result = !immediate && motion && motion.playUI(panel, { id:'settings', fill:'both', frames:[
+                { opacity:1, clipPath:large }, { opacity:.35, clipPath:small }
             ] });
             if (result && result.played && result.animation && typeof result.animation.addEventListener === 'function') {
                 let done = false; const complete = () => { if (!done) { done = true; finish(); } };
@@ -1393,7 +1548,13 @@
         };
         $('settings-button').addEventListener('click', () => showSettings(!isSettingsOpen()));
         $('settings-close').addEventListener('click', () => showSettings(false));
-        document.addEventListener('keydown', event => { if (event.key === 'Escape' && isSettingsOpen()) showSettings(false); });
+        $('settings-view-warnings').addEventListener('click', () => { showSettings(false, false); openWarningPanel(true); });
+        document.addEventListener('bettersms:close-settings', () => { if (isSettingsOpen()) showSettings(false, false, true); });
+        document.addEventListener('keydown', event => {
+            if (!isSettingsOpen()) return;
+            if (event.key === 'Escape') { event.preventDefault(); showSettings(false); }
+            else if (!(datePicker && datePicker.isOpen()) && !(subjectPicker && subjectPicker.isOpen())) trapTab(event, $('settings-panel'));
+        });
         document.addEventListener('click', event => {
             if (isSettingsOpen() && !$('settings-panel').contains(event.target) && !$('settings-button').contains(event.target) &&
                 !$('sync-info-anchor').contains(event.target) &&
@@ -1454,7 +1615,11 @@
         }
         if (globalThis.BetterSMSCalendarUI) {
             calendarUI = globalThis.BetterSMSCalendarUI.create({ getProfile: () => state, fetchViaTab: fetchCalendarViaTab,
-                fetchSelectedCalendar: (kind, month, signal) => syncService.calendar(kind, month, signal),
+                fetchSelectedCalendar: (kind, month, signal) => {
+                    if (!sourceConfigured || !initialStorageReady) return Promise.reject(new Error('請先選擇同步方式。'));
+                    return syncService.calendar(kind, month, signal);
+                },
+                onLoading: value => { calendarLoading = value; renderLoading(); },
                 onControlsChanged: () => { if (datePicker) datePicker.refresh($('calendar-month')); renderHeader(); },
                 onWarnings: result => setWarningGroup('calendar', `月曆・${result.kind === 'quiz' ? '小測' : '留堂'}（${result.month}）`, result.items),
                 openCalendar: () => { if (state.activeTab !== 'calendar') chooseTab('calendar'); },
@@ -1471,6 +1636,12 @@
         bindEvents(); bindSyncSettings();
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== 'local') return;
+            if (changes.betterSmsSyncPreference119) {
+                preferenceRevision += 1;
+                // Read again rather than trusting a possibly delayed event from
+                // a different popup. Locally queued writes activate themselves.
+                if (initialStorageReady && !sourceConfigured && !preferenceWriteInProgress) void adoptExternalPreference();
+            }
             if ((changes.completedHomeworkMap || changes.betterSmsCompletionDecisions119) && !pendingCompletionChanges) {
                 // Read the latest state rather than an older queued change event.
                 void reloadCompletion();
@@ -1484,9 +1655,17 @@
             if (Object.keys(values).length) applyStored(values);
         });
         try {
+            const readRevision = preferenceRevision;
             const values = await storageGet(['savedState', 'homeworkList', 'reminderList', 'recordsSchemaVersion', 'completedHomeworkMap',
                 'betterSmsCompletionDecisions119', 'betterSmsHtmlReference119', 'betterSmsApiReference119', 'betterSmsSyncPreference119',
                 'sourceStartDate', 'sourceEndDate119', 'lastUpdated', 'lastUpdatedISO', 'isSynced', 'lastSyncError', 'syncDiagnostics', 'betterSmsCacheSafetyNotice1192', 'developerMode']);
+            if (readRevision !== preferenceRevision) {
+                const latest = await storageGet(['betterSmsSyncPreference119']);
+                values.betterSmsSyncPreference119 = latest.betterSmsSyncPreference119;
+            }
+            const selected = values.betterSmsSyncPreference119;
+            sourceConfigured = selected === 'api' || selected === 'html';
+            syncPreference = sourceConfigured ? selected : 'html';
             applyStored(values, true);
             // The existing schema-2 cache was populated by HTML before 1.19.
             // Keep a separate reference before an API sync replaces the view.
@@ -1494,22 +1673,28 @@
                 DATE.fromDateKey(values.sourceStartDate) && !(values.syncDiagnostics && values.syncDiagnostics.source === 'api') && !values.sourceEndDate119) {
                 htmlReference = { from: values.sourceStartDate, homework: values.homeworkList, reminders: values.reminderList };
             }
-            const selected = values.betterSmsSyncPreference119;
-            const configured = selected === 'api' || selected === 'html';
-            syncPreference = configured ? selected : 'html';
             $('sync-preference').value = syncPreference;
             if (subjectPicker) subjectPicker.refresh('sync-preference');
-            $('sync-setup').hidden = configured;
+            initialStorageReady = true;
+            reconcileOnboarding();
             void refreshTokenStatus();
             // Persist legacy-field migration without altering groups or completion ticks.
             if (values.savedState && (Object.prototype.hasOwnProperty.call(values.savedState, 'modules') ||
                 Object.prototype.hasOwnProperty.call(values.savedState, 'student'))) saveState();
             updateAnalysisTimer();
-            if (calendarUI && state.activeTab === 'calendar') calendarUI.open();
-            expandForCurrentFilter();
-            void syncRecords();
+            if (sourceConfigured) {
+                if (calendarUI && state.activeTab === 'calendar') calendarUI.open();
+                expandForCurrentFilter();
+                void syncRecords();
+            } else {
+                // Another popup may have selected a source while this one was
+                // reading storage; adopt only its latest actually saved value.
+                void adoptExternalPreference();
+            }
         } catch (error) {
             lastSyncError = `無法讀取擴充功能儲存資料：${error.message}`;
+            $('startup-status').textContent = '無法讀取插件儲存資料；請重新載入。原有資料不會因此刪除。';
+            $('startup-retry').hidden = false;
             renderStatus(); renderRecords();
         }
     });

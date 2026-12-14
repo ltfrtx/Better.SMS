@@ -9,11 +9,11 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'u
 
 test('1.18 retains the toolbar popup and declares the 800 by 600 target', () => {
     assert.equal(manifest.action.default_popup, 'popup.html');
-    assert.equal(manifest.version, '1.19.4');
-    assert.equal(manifest.version_name, 'BetterSMS 1.19.4');
+    assert.equal(manifest.version, '1.20.0');
+    assert.equal(manifest.version_name, 'BetterSMS 1.20.0');
     assert.match(html, /html\s*\{\s*width:\s*800px;\s*height:\s*600px;/);
     assert.match(html, /constrained-screen/);
-    assert.match(html, /id="brand-version-info"[^>]*>BetterSMS 1\.19/);
+    assert.match(html, /id="brand-version-info"[^>]*>BetterSMS 1\.20/);
 });
 
 test('wide layout and stacked-mode sections keep homework and reminders distinct', () => {

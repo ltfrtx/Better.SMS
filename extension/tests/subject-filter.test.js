@@ -39,9 +39,8 @@ test('Other and Others stay visible without a false timetable warning; truly unk
     for (const entry of [item('Other', 'HWS'), item('Others', 'YMT', 'X1 fictional'), item('其他', 'LWY')]) {
         assert.deepEqual(filter.evaluate(entry, profile), { visible:true, warning:'' });
     }
-    for (const entry of [item('CSD', 'YMT'), item('Integrated Science', 'LWY')]) {
-        const answer = filter.evaluate(entry, profile);assert.equal(answer.visible,true);assert.match(answer.warning,/核對/);
-    }
+    const answer = filter.evaluate(item('Integrated Science', 'DEMO'), profile);
+    assert.equal(answer.visible,true); assert.match(answer.warning,/核對/);
 });
 
 test('separates math groups using group markers and teacher codes', () => {
@@ -151,9 +150,9 @@ test('when a subject could be in more than one block but teacher is missing, do 
     assert.match(filter.evaluate(entry, profile).warning, /未能確認/);
 });
 
-test('MCED and IAE are shared for every Math and X selection, without introducing other aliases', () => {
+test('MCED, IAE and CSD are shared for every Math and X selection, without introducing other aliases', () => {
     const groups=['ALL',...Object.keys(filter.MATH)];
-    const subjects=['MCED','IAE','mced','IAE (X3)'];
+    const subjects=['MCED','IAE','mced','IAE (X3)','CSD','csd','ＣＳＤ','CSD (X1)'];
     for (const mathGroup of groups) for (const x1 of Object.keys(filter.ELECTIVES.x1))
         for (const x2 of Object.keys(filter.ELECTIVES.x2)) for (const x3 of Object.keys(filter.ELECTIVES.x3)) {
             const selection={mathGroup,x1,x2,x3};
@@ -162,7 +161,9 @@ test('MCED and IAE are shared for every Math and X selection, without introducin
                 assert.deepEqual(decision,{visible:true,warning:''},`${subject} ${mathGroup}`);
             }
         }
-    for (const subject of ['XMCED','MCED2','IAE3','ALIAE']) assert.equal(filter.isCommonSubject(subject),false,subject);
+    for (const subject of ['XMCED','MCED2','IAE3','ALIAE','XCSD','CSD2','CSDX','CSD2026','AB_CSD9']) {
+        assert.equal(filter.isCommonSubject(subject),false,subject);
+    }
     assert.equal(filter.isCommonSubject('Chinese History'),false,'other electives remain electives');
 });
 

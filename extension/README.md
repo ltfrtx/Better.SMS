@@ -1,6 +1,14 @@
-# BetterSMS 1.19.4
+# BetterSMS 1.20.0
 
 沿用 Better.SMS 的藍灰介面，提供獨立功課與提醒、選科篩選、日期篩選、時間分析及月曆。
+
+## 1.20.0：共同科、首次選擇及全視窗設定
+
+- CSD 與 MCED、IAE 一樣作為共同必修科；功課、提醒、小測及未完成的時間分析不受 Math／X 選擇隱藏。只辨識獨立 CSD 代碼，避免將相似名稱誤當作 CSD；Others 及舊 Other／其他 M1／M2 規則不變。API 小測其他未核實提示仍然保留。
+- 新手教程左上角改用剔號；首次安裝先完成或跳過六步教程，再在插件全視窗選擇優先同步來源。儲存前不自動同步或顯示已存功課，已選來源的舊用戶不必重新選擇。首次 Key 區只保留簡潔輸入提示；權杖本機未加密提示仍在設定與指南。
+- 主頁每次功課／提醒或月曆同步時顯示藍色圓弧；結束或失敗後消失，原有快取不因失敗而清空。設定從圖示展開至整個插件視窗，內容可捲動，沒有開啟新的瀏覽器視窗。
+- 新使用者的預設效果改為 Liquid Glass；已儲存的效果、速度及低性能偏好保留。設定動畫與載入圓弧尊重關閉動態、低性能及系統減少動態；圓弧在這些情況保持靜止。
+- 測試只用虛構資料，學校 API 完整性及真實留堂狀態仍未核實，請繼續與 SMS 網頁核對。
 
 ## 1.19.4：Key、Others 及同步來源選單
 
@@ -164,13 +172,13 @@
 
 ## 安裝與更新
 
-1. 解壓 `BetterSMS_1.19.4.zip`，在 Chrome 開啟 `chrome://extensions`，啟用開發人員模式，載入內含 `manifest.json` 的 **BetterSMS** 資料夾。
-2. 首次或更新後選 API／網頁優先；可自行輸入學校唯讀權杖，亦可稍後設定。留堂及網頁備援需要先登入 SMS。
+1. 解壓 `BetterSMS_1.20.0.zip`，在 Chrome 開啟 `chrome://extensions`，啟用開發人員模式，載入內含 `manifest.json` 的 **BetterSMS** 資料夾。
+2. 首次完成或跳過教程後，選 API／網頁優先；儲存選擇後才開始同步。已儲存來源的舊用戶毋須重選。可自行輸入學校唯讀權杖，亦可稍後設定；留堂及網頁備援需要先登入 SMS。
 3. 點擊「日期及選科」設定日期及 Math Group／X1／X2／X3，再核對功課、提醒、小測及留堂。右下角可更改同步、外觀和顯示方式。
 
 要保留已安裝版本的設定，先備份程式資料夾，**不要先移除插件**，再把新包 `BetterSMS` 裏面的檔案覆蓋到原插件資料夾，於同一 Chrome 設定檔重新載入並確認擴充功能 ID 不變。程式資料夾備份**不包括** Chrome 儲存的設定和完成紀錄。另行載入不同路徑可能產生不同 ID。API 專屬勾選不保證在舊版顯示；回退前請核對。完整操作見 `安裝與更新.md`。
 
-Chrome 數字版本為 `1.19.4`，顯示名稱為 `BetterSMS 1.19.4`。
+Chrome 數字版本為 `1.20.0`，顯示名稱為 `BetterSMS 1.20.0`。
 
 ## Math Group 與選科
 
@@ -187,7 +195,7 @@ Math Group 和 M1／M2 合併為一個選單，不需要另選：
 
 功課及提醒各自套用同一套選科。X 組以既有的**科目＋老師代號對照表優先**；當內容標記與對照有矛盾時會保留提示。M1／M2 標記與老師對照矛盾時亦按既有規則處理並提示。若老師不在表內，才用 X 標記及科目輔助；科目與老師無法對上時會保留並提示核對。學校更換老師、派代課老師或一份功課適用多組時，請以 SMS 再核對。
 
-中文、英文、STEAM、MCED、IAE 及 Others 均保留顯示；Others 適用於功課、提醒與小測，不另設 X 組。既有 Other／其他的 M1／M2 特例保留；無法辨識的其他科目會保留及按情況提示，未設定的 X 組不過濾。
+中文、英文、STEAM、MCED、IAE、CSD 及 Others 均保留顯示；CSD 和 Others 適用於功課、提醒與小測，不另設 X 組。既有 Other／其他的 M1／M2 特例保留；無法辨識的其他科目會保留及按情況提示，未設定的 X 組不過濾。
 
 ## 時間分析
 
@@ -219,18 +227,15 @@ npm run check
 
 ### 可選：Chromium 介面及同 ID 升級測試
 
-這些測試使用虛構資料並阻擋真實學校網絡；需額外安裝 Playwright 和 Chromium。Linux 無顯示器時可使用 `xvfb-run`：
+1.20 測試只使用虛構資料，並阻擋真實學校網絡；需額外安裝 Playwright 和 Chromium。Linux 無顯示器時可使用 `xvfb-run`：
 
 ```sh
-npm install --no-save --package-lock=false playwright@1.66.0
+npm install --no-save --package-lock=false playwright@1.56.1
 npx playwright install chromium --no-shell
-xvfb-run -a node tools/quick-filter-1182-smoke.cjs
-xvfb-run -a node tools/sync-119-smoke.cjs
-BETTERSMS_ALPHA=/path/to/BetterSMS_1.18.2_Alpha xvfb-run -a node tools/upgrade-119-smoke.cjs
-xvfb-run -a -s '-screen 0 400x400x24' node tools/native-119-smoke.cjs
-BETTERSMS_NATIVE_WIDE=1 xvfb-run -a -s '-screen 0 1280x1024x24' node tools/native-119-smoke.cjs
+xvfb-run -a node tools/browser-120-smoke.cjs
+xvfb-run -a node tools/native-120-smoke.cjs
 ```
 
-`tools/browser-smoke.cjs` 可一次執行目前的介面、同步和工具列測試；設定 `BETTERSMS_ALPHA` 時亦會執行升級測試，否則明確顯示跳過。工具列視窗實際尺寸受螢幕及 Chrome 配置影響。
+如要額外測試同 ID 升級，先解壓 1.19.4，將 `BETTERSMS_BASELINE` 設為其中直接包含 `manifest.json` 的 `BetterSMS` 資料夾，再執行第一個腳本；未指定時會明確顯示跳過升級測試。測試會在系統暫存資料夾複製程式並使用隔離的虛構瀏覽器設定檔，不會修改指定的舊版。工具列視窗實際尺寸受螢幕及 Chrome 配置影響。
 
-升級測試會在系統暫存資料夾複製舊版，使用虛構的 Chrome 設定檔，不會修改指定的舊版。測試通過不等於真實 SMS 登入、完整 API 資料或真實非空留堂已驗證。
+`tools/*-119-smoke.cjs`、`tools/quick-filter-1182-smoke.cjs` 和 `tools/browser-smoke.cjs` 是舊版本的歷史測試，與 1.20 的首次設定／權杖介面不完全相容，請勿用作本版驗證。測試通過不等於真實 SMS 登入、完整 API 資料或真實非空留堂已驗證。

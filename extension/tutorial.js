@@ -55,6 +55,11 @@
     let autoHandled = false;
     let returnFocus = null;
     let inertState = [];
+    let observed = false;
+    let observedState;
+    let dismissedHere = false;
+    let observationRevision = 0;
+    const notifyLifecycle = () => document.dispatchEvent(new Event('bettersms:tutorial-state'));
 
     function setBackgroundInert(active) {
         if (active) {
@@ -142,14 +147,20 @@
         autoHandled = true;
         returnFocus = manual ? settingsButton : document.activeElement;
         if (!settings.hidden) {
-            settings.hidden = true;
-            settingsButton.setAttribute('aria-expanded', 'false');
+            // Let the popup release its settings-modal inert state first. The
+            // fallback keeps standalone tutorial tests and older hosts usable.
+            document.dispatchEvent(new Event('bettersms:close-settings'));
+            if (!settings.hidden) {
+                settings.hidden = true;
+                settingsButton.setAttribute('aria-expanded', 'false');
+            }
         }
         step = 0;
         setBackgroundInert(true);
         layer.hidden = false;
         showStep();
         card.focus();
+        notifyLifecycle();
     }
 
     function displaySaveWarning() {
@@ -182,14 +193,24 @@
         if (layer.hidden) return;
         layer.hidden = true;
         setBackgroundInert(false);
+        dismissedHere = true;
         const focusTarget = returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function'
             ? returnFocus : settingsButton;
         focusTarget.focus();
         saveDismissed();
+        // The first-run source dialog may open only after this focus/inert
+        // cleanup; a failure to persist dismissal still ends this viewing.
+        notifyLifecycle();
     }
 
-    function maybeOpenAutomatically(value) {
+    function observeTutorialState(value) {
+        // Installation never intentionally changes done back to pending. A
+        // delayed older notification must not cover the already-open choice.
+        if (value === 'pending' && (dismissedHere || (observed && observedState === 'done'))) return;
+        observed = true;
+        observedState = value;
         if (value === 'pending' && !autoHandled) openGuide(false);
+        notifyLifecycle();
     }
 
     $('tutorial-replay').addEventListener('click', () => openGuide(true));
@@ -221,16 +242,30 @@
         if (header) observer.observe(header);
     }
 
-    // Subscribe before the initial read: an install/update event can complete
-    // before OR after the popup opens. No record or setting keys are inspected.
+    // The popup coordinates the mandatory source choice with this lifecycle.
+    // An unknown state is not a completed tutorial: if installation has not
+    // written its state after a short grace period, starting the guide is the
+    // safe fallback. A late pending write cannot reopen a guide dismissed here.
+    globalThis.BetterSMSTutorial = {
+        isOpen: () => !layer.hidden,
+        decisionMade: () => dismissedHere || (observed && observedState === 'done'),
+        ensureStarted: () => { if (!dismissedHere && !autoHandled) openGuide(false); }
+    };
+
+    // Subscribe before the initial read: install/update can complete before OR
+    // after the popup opens. Ignore a stale read if a change arrived first.
     chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === 'local' && changes[KEY]) maybeOpenAutomatically(changes[KEY].newValue);
+        if (area === 'local' && changes[KEY]) {
+            observationRevision += 1;
+            observeTutorialState(changes[KEY].newValue);
+        }
     });
+    const initialRevision = observationRevision;
     try {
         chrome.storage.local.get([KEY], values => {
-            if (!chrome.runtime.lastError) maybeOpenAutomatically(values[KEY]);
+            if (!chrome.runtime.lastError && initialRevision === observationRevision) observeTutorialState(values[KEY]);
         });
     } catch (_error) {
-        // Manual replay remains available when storage cannot be read.
+        // The popup can start the tutorial without assuming it was completed.
     }
 })();
