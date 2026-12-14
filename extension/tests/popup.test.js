@@ -1311,7 +1311,7 @@ test('status and detention details remain readable if compact popover enhancemen
     const app=makePopup({failCompactPopover:true,now:new Date(2026,11,10,12)});t.after(()=>app.dom.window.close());
     const d=app.doc;await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
     assert.equal(d.querySelector('#brand-title-group').classList.contains('is-fallback'),true);
-    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.19.2');
+    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.19.3');
     assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,false);
     assert.equal(d.querySelector('#sync-info-button').getAttribute('aria-describedby'),'sync-details');
     assert.equal(d.querySelector('#sync-info-anchor').classList.contains('is-fallback'),true);
@@ -1328,7 +1328,7 @@ test('version is a real immediate hover/focus popover, with click and Escape, no
     const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
     const title=doc.querySelector('#brand-title'),anchor=doc.querySelector('#brand-title-group'),tip=doc.querySelector('#brand-version-info');
     assert.equal(title.textContent,'Better.SMS');assert.equal(title.getAttribute('title'),null);
-    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.19.2');assert.equal(tip.textContent,'BetterSMS 1.19.2');
+    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.19.3');assert.equal(tip.textContent,'BetterSMS 1.19.3');
     assert.equal(tip.hidden,true);anchor.dispatchEvent(new w.Event('pointerenter'));assert.equal(tip.hidden,false);
     anchor.dispatchEvent(new w.Event('pointerleave'));assert.equal(tip.hidden,true);
     title.focus();assert.equal(tip.hidden,false);assert.equal(title.getAttribute('aria-expanded'),'true');

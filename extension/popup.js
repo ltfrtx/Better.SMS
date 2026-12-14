@@ -6,7 +6,7 @@
     const SUBJECT = BetterSMSSubjectFilter;
     const CLIENT = BetterSMSSmsClient;
     const BRIDGE = globalThis.BetterSMSCompletionBridge;
-    const VERSION = '1.19.2';
+    const VERSION = '1.19.3';
 
     // A fixed 800×600 root lets Chrome's action popup open at its maximum size.
     // If Chrome clamps the popup on a smaller/zoomed screen, fit the available
@@ -352,78 +352,6 @@
             pendingCompletionChanges--;
             if (!pendingCompletionChanges) void reloadCompletion();
         });
-    }
-
-    // An explicit, single-use, allowlisted private transfer. No token vault,
-    // cookie, diagnostic object or teacher mapping is read or exported.
-    async function exportForIpad() {
-        const fail = message => {
-            $('ipad-export-status').textContent = '';
-            setWarningGroup('ipad-export', '設定・iPad 匯出', [{ text:message, severity:'error',
-                actionLabel:'前往設定', action:() => focusWarningSetting('export-ipad') }]);
-            announceActionWarning('設定・iPad 匯出', message);
-        };
-        try {
-            if (isFetching) throw new Error('正在同步，請等同步結束後再匯出。');
-            await completedSaveQueue;
-            await stateSaveQueue;
-            if (isFetching || pendingCompletionChanges || failedCompletionSaves.size) {
-                throw new Error('同步或勾選狀態未能確認，請先核對後再匯出。');
-            }
-            if (!cacheUsable || !DATE.fromDateKey(sourceStartDate) ||
-                ![SCHEMA_VERSION, API_SCHEMA_VERSION, API_FIRST_DAY_SCHEMA_VERSION].includes(cacheSchemaVersion)) {
-                throw new Error('尚未有可匯出的已載入功課與提醒；請先成功同步。');
-            }
-            const saved = await storageGet(['completedHomeworkMap', 'betterSmsCompletionDecisions119']);
-            if (isFetching || pendingCompletionChanges || failedCompletionSaves.size) {
-                throw new Error('同步或勾選狀態有變，請稍後再匯出。');
-            }
-            const completedSnapshot = saved.completedHomeworkMap || {};
-            const decisionsSnapshot = saved.betterSmsCompletionDecisions119 || {};
-            const isApi = cacheSchemaVersion !== SCHEMA_VERSION;
-            if (isApi && (!DATE.fromDateKey(sourceEndDate) || sourceEndDate < sourceStartDate)) {
-                throw new Error('API 日期範圍未能確認，請先重新同步。');
-            }
-            function value(raw, limit, required = false) {
-                if (typeof raw !== 'string' || raw.length > limit || (required && !raw.trim())) {
-                    throw new Error('有項目格式未能確認，沒有匯出。請重新同步後再試。');
-                }
-                return raw;
-            }
-            function row(item, kind) {
-                if (!item || typeof item !== 'object') throw new Error('有項目格式未能確認，沒有匯出。');
-                const date = value(item.date, 100, true), subject = value(item.subject, 300, true);
-                const dateISO = typeof item.dateISO === 'string' && DATE.fromDateKey(item.dateISO) ? item.dateISO : '';
-                const result = { date, dateISO, subject, content:value(item.content, 20000),
-                    teacher:value(item.teacher || '', 300), time:value(item.time || '', 300),
-                    done:BRIDGE.isCompleted(item, kind, completedSnapshot, decisionsSnapshot) };
-                if (isApi) {
-                    if (item.apiSource !== true || !Number.isSafeInteger(item.apiId) || !dateISO) {
-                        throw new Error('API 項目身分未能確認，沒有匯出。');
-                    }
-                    Object.assign(result, { apiSource:true, apiId:item.apiId, apiClassName:value(item.apiClassName, 300, true) });
-                } else if (item.apiSource === true) throw new Error('項目來源不一致，沒有匯出。');
-                return result;
-            }
-            if (homework.length > 4000 || reminders.length > 4000) throw new Error('項目過多，沒有匯出。');
-            const profile = { mathGroup:state.mathGroup, x1:state.x1, x2:state.x2, x3:state.x3,
-                dateFilter:state.dateFilter, customDate:state.customDate, theme:state.theme };
-            const data = { format:'BetterSMS-iPad-transfer', version:1, createdAt:new Date().toISOString(),
-                source:{ kind:isApi ? 'api' : 'sms', from:sourceStartDate, to:isApi ? sourceEndDate : '',
-                    firstDay:isApi && apiFirstDayUnverified, stale:!isSynced || Boolean(lastSyncError),
-                    notice:typeof cachedSafetyNotice === 'string' ? cachedSafetyNotice.slice(0, 1000) : '' },
-                homework:homework.map(item => row(item, 'homework')),
-                reminders:reminders.map(item => row(item, 'reminders')), profile };
-            const json = JSON.stringify(data, null, 2);
-            if (json.length > 8000000) throw new Error('檔案過大，沒有匯出。');
-            const url = URL.createObjectURL(new Blob([json], { type:'application/json' }));
-            const a = document.createElement('a');
-            a.href = url; a.download = `BetterSMS-iPad-${todayKey()}.json`;
-            document.body.append(a); a.click(); a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 30000);
-            setWarningGroup('ipad-export', '設定・iPad 匯出', []);
-            $('ipad-export-status').textContent = '已準備下載私人檔案；請只用私人方式傳送。';
-        } catch (error) { fail(String(error && error.message || '未能匯出私人檔案。')); }
     }
 
     function todayKey() { return DATE.toDateKey(new Date()); }
@@ -1462,7 +1390,6 @@
         };
         $('settings-button').addEventListener('click', () => showSettings(!isSettingsOpen()));
         $('settings-close').addEventListener('click', () => showSettings(false));
-        $('export-ipad').addEventListener('click', () => { void exportForIpad(); });
         document.addEventListener('keydown', event => { if (event.key === 'Escape' && isSettingsOpen()) showSettings(false); });
         document.addEventListener('click', event => {
             if (isSettingsOpen() && !$('settings-panel').contains(event.target) && !$('settings-button').contains(event.target) &&

@@ -9,8 +9,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'u
 
 test('1.18 retains the toolbar popup and declares the 800 by 600 target', () => {
     assert.equal(manifest.action.default_popup, 'popup.html');
-    assert.equal(manifest.version, '1.19.2');
-    assert.equal(manifest.version_name, 'BetterSMS 1.19.2');
+    assert.equal(manifest.version, '1.19.3');
+    assert.equal(manifest.version_name, 'BetterSMS 1.19.3');
     assert.match(html, /html\s*\{\s*width:\s*800px;\s*height:\s*600px;/);
     assert.match(html, /constrained-screen/);
     assert.match(html, /id="brand-version-info"[^>]*>BetterSMS 1\.19/);
@@ -56,4 +56,12 @@ test('header is sticky and student name selector is removed while four subjects 
     assert.ok(doc.querySelector('#analysis-date-summary'));
     assert.equal(doc.querySelectorAll('input[name="theme"]').length, 2);
     dom.window.close();
+});
+
+
+test('1.19.3 removes the iPad JSON export UI and implementation', () => {
+    assert.doesNotMatch(html, /export-ipad|ipad-export-status|ipad-transfer|匯出到 iPad/);
+    const popup = fs.readFileSync(path.join(root, 'popup.js'), 'utf8');
+    assert.doesNotMatch(popup, /exportForIpad|BetterSMS-iPad-transfer|export-ipad/);
+    assert.ok(html.includes('id="sync-preference"'), 'sync settings remain available');
 });
