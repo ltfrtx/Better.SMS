@@ -107,7 +107,7 @@ test('quiz respects X groups, shared subjects, Math Group, M1/M2 and old TH stor
     assert.equal(decision(get('M2 fictional module'), { ...profile, mathGroup: 'Gp2' }).visible, true);
     assert.equal(decision({subject:'Other', title:'M1 fictional test', notes:'', category:'Quiz · Core'}, { ...profile, mathGroup:'Gp1' }).visible, true);
     assert.equal(decision({subject:'Other', title:'M1 fictional test', notes:'', category:'Quiz · Core'}, { ...profile, mathGroup:'Gp6' }).visible, false);
-    assert.match(decision(get('Fictional uncertain subject'), profile).warning, /核對/);
+    assert.deepEqual(JSON.parse(JSON.stringify(decision(get('Fictional uncertain subject'), profile))), {visible:true,warning:''});
     assert.equal(Filter.electiveSubject('旅款'), 'TH');
     assert.equal(Filter.electiveSubject('THS'), 'TH');
     assert.equal(Filter.evaluate({subject:'旅款',teacher:'CLY'},profile).visible,true);
@@ -219,6 +219,23 @@ test('MCED and IAE quizzes remain visible independently of group, X labels and q
         const result=decide({subject,title:'Gp1 M1 fictional quiz',notes:'M2',category:'Quiz · X3',author:'Added by fictional'},
             {mathGroup,x1:'HIST',x2:'BIO',x3:'ICT'});
         assert.equal(result.visible,true);assert.equal(result.warning,'');
+    }
+    dom.window.close();
+});
+
+test('fictional Others quiz is always shown without false timetable warning; API uncertainty remains', () => {
+    const dom=uiWindow(),decision=dom.window.BetterSMSCalendarUI.quizDecision;
+    for(const mathGroup of ['ALL','Gp1','Gp2','Gp3','Gp4','Gp5','Gp6']) {
+        const p={mathGroup,x1:'HIST',x2:'CHEM',x3:'ICT'};
+        for(const title of ['Fictional general quiz','M1: fictional quiz','M2: fictional quiz']) {
+            for(const category of ['', 'Quiz · X1','Quiz · X3']) {
+                const event={subject:'Others',title,category,notes:'M2',author:'fictional'};
+                const normal=decision(event,p);assert.equal(normal.visible,true);assert.equal(normal.warning,'');
+                const api=decision({...event,apiSource:true},p);assert.equal(api.visible,true);
+                assert.match(api.warning,/尚未核實/);assert.doesNotMatch(api.warning,/未列於選科表/);
+            }
+        }
+        assert.equal(decision({subject:'Other',title:'M1 fictional',notes:'',category:'Quiz · Core'},p).visible,['ALL','Gp1'].includes(mathGroup));
     }
     dom.window.close();
 });

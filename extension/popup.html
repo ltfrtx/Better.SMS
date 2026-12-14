@@ -909,13 +909,14 @@
   <link rel="stylesheet" href="compact-refinements.css">
   <link rel="stylesheet" href="quick-filter-1182.css">
   <link rel="stylesheet" href="sync-119.css">
+  <link rel="stylesheet" href="onboarding-120.css">
 </head>
 <body>
   <div class="header">
     <div class="header-main">
       <div id="brand-title-group" class="header-title-group">
-        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.19.2" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
-        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.19.2</div>
+        <h2><button id="brand-title" type="button" aria-label="BetterSMS 1.20.0" aria-controls="brand-version-info" aria-describedby="brand-version-info" aria-expanded="false">Better.SMS</button></h2>
+        <div id="brand-version-info" class="brand-version-info" role="tooltip" hidden>BetterSMS 1.20.0</div>
       </div>
       <nav id="header-breadcrumb" class="header-breadcrumb" aria-label="目前頁面">
         <span class="breadcrumb-brand">BetterSMS</span><span class="breadcrumb-separator" aria-hidden="true">/</span>
@@ -943,23 +944,28 @@
       <button id="refresh" class="small-button sync-refresh" type="button" title="重新整理 SMS 資料" aria-label="重新整理 SMS 資料"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.1 8A6.3 6.3 0 0 0 5.5 5.3L3.7 7.1M3.7 3.9v3.2h3.2M3.9 12a6.3 6.3 0 0 0 10.6 2.7l1.8-1.8m0 3.2v-3.2h-3.2"></path></svg><span>刷新</span></button>
     </div>
   </div>
-  <section id="sync-setup" class="sync-setup" aria-labelledby="sync-setup-title" hidden>
-    <h3 id="sync-setup-title">選擇同步方式</h3>
-    <p>選一次，之後可在設定更改；未選擇前暫用原本的網頁同步。</p>
-    <fieldset class="sync-choices" aria-label="同步優先次序">
-      <label><input type="radio" name="sync-setup-choice" value="api"><span><strong>API 優先</strong><small>不可用時改用 SMS 網頁</small></span></label>
-      <label><input type="radio" name="sync-setup-choice" value="html"><span><strong>網頁優先</strong><small>不可用時嘗試 API</small></span></label>
-    </fieldset>
-    <details class="sync-token-fields" id="setup-token-details">
-      <summary>輸入唯讀 API 權杖（可稍後設定）</summary>
-      <label for="setup-api-token">學校 SMS 的唯讀 API 權杖</label>
-      <input id="setup-api-token" class="api-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="只輸入權杖，不加 Bearer">
-      <label class="api-remember"><input id="setup-api-remember" type="checkbox"><span>記住在此 Chrome 設定檔（非加密密碼庫）</span></label>
-      <p class="sync-setup-note">不勾選時只在目前瀏覽器工作階段保留。請確認權杖與 SMS 登入屬同一班別。</p>
-    </details>
-    <p class="sync-setup-note">留堂仍使用已登入的 SMS 網頁。已有設定和勾選會保留。</p>
-    <p id="sync-setup-status" class="sync-setup-note" role="status" aria-live="polite"></p>
-    <div class="sync-setup-actions"><button id="sync-setup-confirm" class="small-button" type="button" disabled>儲存選擇</button></div>
+  <div id="startup-screen" class="startup-screen" role="status" aria-live="polite">
+    <span id="startup-status">正在準備 Better.SMS…</span>
+    <button id="startup-retry" class="small-button" type="button" hidden>重新載入</button>
+  </div>
+  <section id="sync-setup" class="sync-setup" role="dialog" aria-modal="true" aria-labelledby="sync-setup-title" tabindex="-1" hidden>
+    <div class="sync-setup-content">
+      <div class="setup-brand"><span class="setup-brand-icon" aria-hidden="true">✓</span> BETTER.SMS</div>
+      <h3 id="sync-setup-title">選擇同步方式</h3>
+      <p>選擇優先來源，之後可在設定更改。儲存選擇後才會載入資料。</p>
+      <fieldset class="sync-choices" aria-label="同步優先次序">
+        <label><input type="radio" name="sync-setup-choice" value="api"><span><strong>API 優先</strong><small>不可用時改用 SMS 網頁</small></span></label>
+        <label><input type="radio" name="sync-setup-choice" value="html"><span><strong>網頁優先</strong><small>不可用時嘗試 API</small></span></label>
+      </fieldset>
+      <details class="sync-token-fields" id="setup-token-details">
+        <summary>輸入 API Key（可稍後設定）</summary>
+        <label for="setup-api-token">API Key</label>
+        <input id="setup-api-token" class="api-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="輸入 API Key">
+      </details>
+      <p class="sync-setup-note">留堂仍使用已登入的 SMS 網頁；已有設定和勾選會保留。</p>
+      <p id="sync-setup-status" class="sync-setup-note" role="status" aria-live="polite"></p>
+      <div class="sync-setup-actions"><button id="sync-setup-confirm" class="small-button" type="button" disabled>儲存選擇</button></div>
+    </div>
   </section>
 
 
@@ -1046,6 +1052,10 @@
     <button type="button" id="tab-analysis" class="list-tab" role="tab" aria-controls="analysis-section" aria-selected="false" tabindex="-1">時間分析</button>
     <button type="button" id="tab-calendar" class="list-tab" role="tab" aria-controls="calendar-section" aria-selected="false" tabindex="-1">月曆</button>
   </div>
+  <div id="sync-loading" class="sync-loading" role="status" aria-live="polite" aria-atomic="true" hidden>
+    <span class="spinner-arc" aria-hidden="true"></span>
+    <span>正在同步…</span>
+  </div>
   <div id="lists-panel" role="presentation">
     <section id="homework-section" class="list-section" role="tabpanel" aria-labelledby="tab-homework">
       <div class="list-heading" id="homework-heading" hidden>功課 <span id="homework-section-count"></span></div>
@@ -1111,8 +1121,9 @@
   </section>
 
   <button id="settings-button" class="settings-button" type="button" aria-label="Better.SMS 設定" aria-controls="settings-panel" aria-haspopup="dialog" aria-expanded="false" title="Better.SMS 設定"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10m4 0h2M4 12h3m4 0h9M4 17h9m4 0h3"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
-  <div id="settings-panel" class="settings-panel" role="dialog" aria-label="Better.SMS 設定" hidden>
-    <div class="settings-header"><h3>Better.SMS 設定</h3><button id="settings-close" class="settings-close" type="button" aria-label="關閉設定">×</button></div>
+  <div id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-label="Better.SMS 設定" aria-owns="better-sms-date-picker better-sms-subject-picker" hidden>
+    <div class="settings-header"><h3>Better.SMS 設定</h3><div class="settings-header-actions"><button id="settings-view-warnings" class="small-button" type="button" hidden>查看提示</button><button id="settings-close" class="settings-close" type="button" aria-label="關閉設定">×</button></div></div>
+    <div class="settings-content">
     <fieldset class="sync-settings">
       <legend>同步方式</legend>
       <label for="sync-preference">優先來源</label>
@@ -1125,8 +1136,7 @@
         <summary>唯讀 API 權杖</summary>
         <label for="settings-api-token">輸入或更換權杖</label>
         <input id="settings-api-token" class="api-token-input" type="password" autocomplete="off" spellcheck="false" placeholder="只輸入權杖，不加 Bearer">
-        <label class="api-remember"><input id="settings-api-remember" type="checkbox"><span>記住在此 Chrome 設定檔（非加密密碼庫）</span></label>
-        <p class="settings-help">不勾選時只在目前瀏覽器工作階段保留。請確認權杖和登入 SMS 的帳號屬同一班別。</p>
+        <p class="settings-help">保存在此 Chrome 設定檔，未加密。</p>
         <div class="api-token-actions"><button id="save-api-token" class="small-button" type="button">儲存權杖</button><button id="delete-api-token" class="small-button" type="button">刪除權杖</button></div>
         <p id="api-token-status" class="api-token-status" role="status" aria-live="polite">尚未設定 API 權杖。</p>
       </details>
@@ -1184,13 +1194,6 @@
     <div class="settings-date"><input id="fetch-from-date" type="date"><button id="apply-from-date" class="small-button" type="button">載入</button></div>
     <p class="settings-help">從此日期起載入；選較早日期時會自動更新。</p>
     <hr class="settings-divider">
-    <fieldset class="ipad-transfer">
-      <legend>匯出到 iPad</legend>
-      <button id="export-ipad" class="small-button" type="button">下載 iPad 私人檔案</button>
-      <p class="settings-help">一次性複製目前已載入的功課、提醒、勾選及選科，不含權杖。檔案含私人資料，請只透過私人方式傳送；不會雙向同步，小測與留堂需在 iPad 重新載入。</p>
-      <p id="ipad-export-status" class="settings-help" role="status" aria-live="polite"></p>
-    </fieldset>
-    <hr class="settings-divider">
     <details class="dev-tools" id="developer-tools">
       <summary class="dev-summary">
         <span>🛠 開發者模式</span>
@@ -1209,6 +1212,7 @@
         </div>
       </div>
     </details>
+    </div>
   </div>
 
   <div id="tutorial-notice" class="tutorial-notice" role="status" hidden></div>
@@ -1217,7 +1221,7 @@
     <section id="tutorial-card" class="tutorial-card" role="dialog" aria-modal="true" aria-labelledby="tutorial-title" aria-describedby="tutorial-description" tabindex="-1">
       <div class="tutorial-main">
       <div class="tutorial-eyebrow">
-        <div class="tutorial-brand"><span class="tutorial-brand-mark" aria-hidden="true">B.</span> BETTER.SMS 新手教程</div>
+        <div class="tutorial-brand"><span class="tutorial-brand-mark" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 10 3.7 3.7 7.3-7.3"></path></svg></span> BETTER.SMS 新手教程</div>
         <span id="tutorial-progress" class="tutorial-progress"></span>
       </div>
       <div aria-live="polite" aria-atomic="true">

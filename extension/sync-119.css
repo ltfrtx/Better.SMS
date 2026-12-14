@@ -34,3 +34,41 @@ html[data-theme="dark"] .api-token-status.is-error, html[data-theme="dark"] .syn
 @media (forced-colors: active) {
   .sync-setup, .sync-setup .sync-choices label, .sync-token-fields { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
 }
+
+/* The native select remains the source of truth; this is its glass skin. */
+#sync-preference-glass-trigger {
+  min-height:38px; margin-top:5px; border-radius:10px;
+  background:linear-gradient(145deg,rgba(255,255,255,.90),rgba(225,244,255,.82));
+  box-shadow:0 3px 10px rgba(20,91,128,.08),inset 0 1px rgba(255,255,255,.96);
+}
+.glass-subject-picker[data-picker="sync"] {
+  width:min(310px,calc(100vw - 16px),calc(var(--fit-width,100vw) - 16px));
+  padding:6px; border-radius:14px; border-color:rgba(143,196,224,.62);
+  background:linear-gradient(150deg,rgba(235,250,255,.96),rgba(207,237,251,.94));
+  box-shadow:0 16px 36px rgba(23,78,110,.23),0 4px 10px rgba(30,96,131,.12),inset 0 1px rgba(255,255,255,.95);
+}
+.glass-subject-picker[data-picker="sync"] .glass-subject-heading { display:none; }
+.glass-subject-picker[data-picker="sync"] .glass-subject-option { min-height:40px; }
+.glass-subject-picker[data-picker="sync"] .glass-subject-option-label { flex:1; }
+html[data-theme="dark"] #sync-preference-glass-trigger {
+  color:#eaf7ff; border-color:rgba(151,199,224,.50);
+  background:linear-gradient(145deg,rgba(53,95,123,.90),rgba(29,61,84,.90));
+  box-shadow:inset 0 1px rgba(232,250,255,.16);
+}
+html[data-theme="dark"] .glass-subject-picker[data-picker="sync"] {
+  border-color:rgba(180,225,249,.44);
+  background:linear-gradient(150deg,rgba(61,112,145,.96),rgba(27,67,96,.96));
+  box-shadow:0 16px 36px rgba(2,15,25,.44),inset 0 1px rgba(235,251,255,.24);
+}
+@media (prefers-reduced-transparency:reduce) {
+  .glass-subject-picker[data-picker="sync"] { background:#e6f6ff; -webkit-backdrop-filter:none; backdrop-filter:none; }
+  html[data-theme="dark"] .glass-subject-picker[data-picker="sync"] { background:#2a5471; }
+}
+@media (forced-colors:active) {
+  #sync-preference-glass-trigger,.glass-subject-picker[data-picker="sync"],
+  html[data-theme="dark"] #sync-preference-glass-trigger,html[data-theme="dark"] .glass-subject-picker[data-picker="sync"] {
+    color:CanvasText; background:Canvas; border:1px solid CanvasText; box-shadow:none;
+  }
+  .glass-subject-picker[data-picker="sync"] .glass-subject-option[aria-selected="true"],
+  html[data-theme="dark"] .glass-subject-picker[data-picker="sync"] .glass-subject-option[aria-selected="true"] { color:HighlightText; background:Highlight; }
+}

@@ -27,6 +27,9 @@ function makePopup(options = {}) {
     virtualConsole.on('jsdomError', e => errors.push(e));
     const dom = new JSDOM(popupHTML, { url: 'https://extension.test/popup.html', runScripts: 'outside-only', virtualConsole });
     const { window } = dom;
+    // The default is now Glass; JSDOM has no canvas. Real Chromium tests cover
+    // the actual displacement lens, while this exercises the safe fallback.
+    window.HTMLCanvasElement.prototype.getContext = () => null;
     if (options.pickerLayout) {
         window.HTMLElement.prototype.getClientRects = function() { return this.hidden ? [] : [{left:10,top:10,width:200,height:30}]; };
         window.HTMLElement.prototype.getBoundingClientRect = function() {
@@ -47,7 +50,9 @@ function makePopup(options = {}) {
         window.setInterval = (fn, milliseconds) => { intervals.push({ fn, milliseconds }); return intervals.length; };
         window.clearInterval = () => {};
     }
-    const store = clone(options.store || {});
+    // Historical popup tests exercise an already configured installation.
+    // Dedicated 1.20 tests cover the new unconfigured first-run gate.
+    const store = { betterSmsSyncPreference119:'html', betterSmsTutorialV1:'done', ...clone(options.store || {}) };
     const changeListeners = [];
     const requests = [];
     const tabMessages = [];
@@ -790,7 +795,7 @@ test('motion settings preview and save without altering profile, date or complet
     t.after(() => app.dom.window.close());
     const { window:w, doc:d, store } = app;
     await waitFor(() => d.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(d.querySelector('#motion-style').value, 'slide');
+    assert.equal(d.querySelector('#motion-style').value, 'glass');
     assert.equal(d.querySelector('#motion-speed').value, '1');
     assert.equal(d.documentElement.dataset.theme, 'dark');
     const animations = [], byElement = new WeakMap();
@@ -838,7 +843,7 @@ test('invalid stored motion values fall back without clearing other preferences'
     const app = makePopup({ store:{ savedState:{ motionStyle:'bogus', motionSpeed:'bad', theme:'dark', viewMode:'stacked' } } });
     t.after(() => app.dom.window.close());
     await waitFor(() => app.doc.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(app.doc.querySelector('#motion-style').value, 'slide');
+    assert.equal(app.doc.querySelector('#motion-style').value, 'glass');
     assert.equal(app.doc.querySelector('#motion-speed').value, '1');
     assert.equal(app.doc.documentElement.dataset.theme, 'dark');
     assert.equal(app.doc.querySelector('input[name="view-mode"][value="stacked"]').checked, true);
@@ -873,11 +878,11 @@ test('three-stop speed slider is accessible, saves string values on input, and p
     assert.deepEqual(app.errors, []);
 });
 
-test('new default is slide and medium without overwriting any existing animation preference', async t => {
+test('new default is Liquid Glass and medium without overwriting any existing animation preference', async t => {
     const fresh = makePopup({ store:{savedState:{futureFlag:'fictional'}} });
     t.after(() => fresh.dom.window.close());
     await waitFor(() => fresh.doc.querySelector('#sync-status').classList.contains('synced'));
-    assert.equal(fresh.doc.querySelector('#motion-style').value, 'slide');
+    assert.equal(fresh.doc.querySelector('#motion-style').value, 'glass');
     assert.equal(fresh.doc.querySelector('#motion-speed').value, '1');
     assert.equal(fresh.store.savedState.futureFlag, 'fictional');
     for (const style of ['glass','slide','fade','off']) {
@@ -1311,7 +1316,7 @@ test('status and detention details remain readable if compact popover enhancemen
     const app=makePopup({failCompactPopover:true,now:new Date(2026,11,10,12)});t.after(()=>app.dom.window.close());
     const d=app.doc;await waitFor(()=>d.querySelector('#sync-status').classList.contains('synced'));
     assert.equal(d.querySelector('#brand-title-group').classList.contains('is-fallback'),true);
-    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.19.2');
+    assert.equal(d.querySelector('#brand-version-info').textContent,'BetterSMS 1.20.0');
     assert.equal(d.querySelector('#sync-details').hidden,false);assert.equal(d.querySelector('#sync-info-button').disabled,false);
     assert.equal(d.querySelector('#sync-info-button').getAttribute('aria-describedby'),'sync-details');
     assert.equal(d.querySelector('#sync-info-anchor').classList.contains('is-fallback'),true);
@@ -1328,7 +1333,7 @@ test('version is a real immediate hover/focus popover, with click and Escape, no
     const {doc,window:w}=app;await waitFor(()=>doc.querySelector('#sync-status').classList.contains('synced'));
     const title=doc.querySelector('#brand-title'),anchor=doc.querySelector('#brand-title-group'),tip=doc.querySelector('#brand-version-info');
     assert.equal(title.textContent,'Better.SMS');assert.equal(title.getAttribute('title'),null);
-    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.19.2');assert.equal(tip.textContent,'BetterSMS 1.19.2');
+    assert.equal(title.getAttribute('aria-label'),'BetterSMS 1.20.0');assert.equal(tip.textContent,'BetterSMS 1.20.0');
     assert.equal(tip.hidden,true);anchor.dispatchEvent(new w.Event('pointerenter'));assert.equal(tip.hidden,false);
     anchor.dispatchEvent(new w.Event('pointerleave'));assert.equal(tip.hidden,true);
     title.focus();assert.equal(tip.hidden,false);assert.equal(title.getAttribute('aria-expanded'),'true');

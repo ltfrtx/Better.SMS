@@ -87,7 +87,7 @@ test('off and reduced motion cancel only the current matching animation', () => 
 
 test('unknown settings fall back safely and unsupported Web Animations are nonfatal', () => {
     const app=harness();
-    assert.equal(app.motion.validStyle('unknown'),'slide');
+    assert.equal(app.motion.validStyle('unknown'),'glass');
     assert.equal(app.motion.validSpeed('__proto__'),'normal');
     assert.equal(app.motion.play(app.element,{style:'invalid',speed:'bad'}).played,true);
     assert.equal(app.calls.at(-1).timing.duration,320);

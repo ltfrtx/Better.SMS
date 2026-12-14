@@ -3,7 +3,7 @@
 (function attachBetterSMSSubjectPicker(root) {
     'use strict';
     const doc = root.document;
-    const IDS = ['profile-math', 'profile-x1', 'profile-x2', 'profile-x3', 'motion-style'];
+    const IDS = ['profile-math', 'profile-x1', 'profile-x2', 'profile-x3', 'motion-style', 'sync-preference'];
     // The selected X1/X2/X3 choices colour only their respective panel region.
     // ALL and Math Group remain neutral. Native values are not altered.
     const SCIENCE = new Set(['PHY', 'CHEM', 'BIO', 'ICT']);
@@ -16,7 +16,7 @@
         return 'business';
     }
     function presentation(select, option) {
-        if (!select || select.id === 'motion-style' || !option) return null;
+        if (!select || ['motion-style', 'sync-preference'].includes(select.id) || !option) return null;
         const value = String(option.value || '').trim().toUpperCase();
         const group = value === 'ALL' ? 'all' : select.id === 'profile-math' ? 'math' : category(value);
         const code = value === 'TH' ? 'THS' : value === 'CHIS' ? 'CHIST' : value;
@@ -113,8 +113,9 @@
             const width = Math.min(root.innerWidth || 800, doc.documentElement.clientWidth || root.innerWidth || 800);
             const height = Math.min(root.innerHeight || 600, doc.documentElement.clientHeight || root.innerHeight || 600);
             const rect = trigger.getBoundingClientRect(), gap = 8;
-            // The motion settings keep their existing position and appearance.
-            if (active.select.id === 'motion-style') {
+            // Settings select menus anchor to their own control, not the
+            // separate subject-selection panel.
+            if (['motion-style', 'sync-preference'].includes(active.select.id)) {
                 panel.style.maxHeight = '';
                 const box = panel.getBoundingClientRect();
                 const left = Math.max(gap, Math.min(rect.left, width - box.width - gap));
@@ -177,7 +178,7 @@
         function render() {
             if (!active) return;
             heading.textContent = labelFor(active);
-            panel.dataset.picker = active.select.id === 'motion-style' ? 'motion' : 'subjects';
+            panel.dataset.picker = active.select.id === 'motion-style' ? 'motion' : active.select.id === 'sync-preference' ? 'sync' : 'subjects';
             list.setAttribute('aria-label', `${labelFor(active)}選項`);
             const options = [...active.select.options], selected = active.select.selectedIndex;
             list.replaceChildren();

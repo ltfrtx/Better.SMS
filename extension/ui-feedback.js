@@ -11,7 +11,7 @@
         // The old buttons keep their original feedback when page transitions
         // are off; newly added glass picker controls must not add motion then.
         if (document.documentElement.dataset.motionStyle === 'off' &&
-            target.matches('.glass-subject-trigger, .glass-subject-option, .glass-date-trigger, #better-sms-date-picker button')) return;
+            target.matches('.glass-subject-trigger, .glass-subject-option, .glass-date-trigger, #better-sms-date-picker button, #settings-button, #settings-close, #settings-view-warnings, #sync-setup button')) return;
 
         // Cancel only our own prior click animation, never the app's transitions.
         if (typeof target.getAnimations === 'function') {

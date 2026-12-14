@@ -50,3 +50,28 @@ test('overlapping save and delete operations run in user order and deletion wins
     const third=v.clear(),fourth=v.save('ANOTHER_FAKE_TOKEN',false);
     await Promise.all([third,fourth]);assert.equal(await v.status(),'session');
 });
+
+test('a failed persistent save never discards an existing session token',async()=>{
+    const local=area(),session=area();session.data[Vault.TOKEN_KEY]='FICTIONAL_OLD_SESSION';
+    local.set=()=>{throw Error('fictional quota');};
+    const v=Vault.create({local,session});
+    await assert.rejects(v.save('FICTIONAL_NEW',true),error=>!error.message.includes('FICTIONAL'));
+    assert.equal(session.data[Vault.TOKEN_KEY],'FICTIONAL_OLD_SESSION');assert.equal(local.data[Vault.TOKEN_KEY],undefined);
+    assert.equal(await v.token(),'FICTIONAL_OLD_SESSION');
+});
+
+test('a later storage failure rolls both token slots back without revealing values',async()=>{
+    const local=area(),session=area();local.data[Vault.TOKEN_KEY]='FICTIONAL_OLD_LOCAL';session.data[Vault.TOKEN_KEY]='FICTIONAL_OLD_SESSION';
+    const remove=session.remove;session.remove=()=>{throw Error('fictional denied');};
+    const v=Vault.create({local,session});
+    await assert.rejects(v.save('FICTIONAL_NEW',true),error=>/原有權杖已保留/.test(error.message)&&!error.message.includes('FICTIONAL'));
+    assert.equal(local.data[Vault.TOKEN_KEY],'FICTIONAL_OLD_LOCAL');assert.equal(session.data[Vault.TOKEN_KEY],'FICTIONAL_OLD_SESSION');
+    session.remove=remove;assert.equal(await v.token(),'FICTIONAL_OLD_SESSION');
+});
+
+test('a failed transition to session mode restores both slots and never leaves a new session token behind',async()=>{
+    const local=area(),session=area();local.data[Vault.TOKEN_KEY]='FICTIONAL_OLD_LOCAL';
+    local.remove=()=>{throw Error('fictional denied');};const v=Vault.create({local,session});
+    await assert.rejects(v.save('FICTIONAL_NEW',false),/原有權杖已保留/);
+    assert.equal(local.data[Vault.TOKEN_KEY],'FICTIONAL_OLD_LOCAL');assert.equal(session.data[Vault.TOKEN_KEY],undefined);
+});

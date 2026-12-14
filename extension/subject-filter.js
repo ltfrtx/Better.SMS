@@ -46,10 +46,10 @@
 
     function isCommonSubject(value) {
         const s = normalize(value);
-        // The user confirmed these two subject codes apply to all students,
-        // independently of Math and X selections. Only match whole codes in
-        // the subject field; do not classify other, similarly named subjects.
-        if (/(?:^|[^A-Z0-9])(?:MCED|IAE)(?=$|[^A-Z0-9])/.test(s)) return true;
+        // These three subject codes apply to all students, independently of
+        // Math and X selections. Match whole codes only in the subject field;
+        // a longer, similarly spelled subject is not a shared subject.
+        if (/(?:^|[^A-Z0-9])(?:MCED|IAE|CSD)(?=$|[^A-Z0-9])/.test(s)) return true;
         if (electiveSubject(s) === 'CHIS') return false;
         return /\bSTEAM\b|科學科技工程藝術數學|科学科技工程艺术数学/.test(s) ||
             /^(?:CHINESE(?:\s+LANG(?:UAGE)?)?|CHI|中國語文|中国语文|中文|華文|华文|語文|语文)(?:\s*[-(（:]|$)/.test(s) ||
@@ -245,7 +245,9 @@
         // Explicit M1/M2 entries can occasionally be filed as Other.
         const otherModule = /^(?:OTHER|其他)$/.test(subject) &&
             /^\s*[*\[(（-]*\s*(?:M\s*[12]|MODULE\s*[12])\b/.test(normalize(record.content));
+        if (subject === 'OTHERS') return result(true);
         if (isMathSubject(record.subject) || otherModule) return filterMath(record, profile);
+        if (/^(?:OTHER|其他)$/.test(subject)) return result(true);
         return filterElective(record, profile);
     }
 

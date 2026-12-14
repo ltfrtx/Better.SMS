@@ -88,6 +88,12 @@
         let noticePopover = null;
         const centralized = typeof options.onWarnings === 'function';
         let dataWarnings = [], statusWarning = null;
+        function setLoading(value) {
+            const next = Boolean(value);
+            if (loading === next) return;
+            loading = next;
+            if (typeof options.onLoading === 'function') options.onLoading(next);
+        }
         const cache = new Map(), statusErrors = new Map();
         const profile = () => options.getProfile ? options.getProfile() : {};
         const cacheKey = () => `${kind}:${month}`;
@@ -322,7 +328,7 @@
             const serial = ++request;
             const prior = cache.get(key);
             if (prior && !force) {
-                loading = false; setControls(); render(prior);
+                setLoading(false); setControls(); render(prior);
                 const previousError = statusErrors.get(key);
                 if (previousError) status(previousError, true);
                 else status(`已載入（本次開啟的資料）。${prior.syncStatus119 || ''}`, false, Boolean(prior.syncFallback119));
@@ -330,7 +336,7 @@
             }
             controller = new AbortController();
             const signal = controller.signal;
-            loading = true; setControls();
+            setLoading(true); setControls();
             status(prior ? '正在重新載入，暫時顯示上次資料…' : '正在載入 SMS 月曆…', false, false, true);
             render(prior);
             try {
@@ -362,7 +368,7 @@
                 const message = `${prior ? '載入失敗，以下保留本次上一次資料。' : '未能載入月曆。'}${text} 請確認已登入 SMS 並重新載入。`;
                 statusErrors.set(key, message); status(message, true);
             } finally {
-                if (serial === request) { loading = false; setControls(); }
+                if (serial === request) { setLoading(false); setControls(); }
             }
         }
         function bind() {
@@ -384,10 +390,10 @@
             setControls();
         }
         function open() { active = true; void load(); }
-        function close() { active = false; ++request; if (controller) controller.abort(); loading = false; pendingMotion = null; setControls(); }
+        function close() { active = false; ++request; if (controller) controller.abort(); setLoading(false); pendingMotion = null; setControls(); }
         function profileChanged() { if (kind === 'quiz' && resultForCurrent()) render(resultForCurrent()); }
         function suspendSource() {
-            ++request; if (controller) controller.abort(); loading = false; setControls();
+            ++request; if (controller) controller.abort(); setLoading(false); setControls();
             if (active) status('正在更新同步設定，暫停先前的請求。', false, false, true);
         }
         function sourceChanged() {

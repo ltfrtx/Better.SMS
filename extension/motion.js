@@ -19,7 +19,7 @@
     // styles, speeds, profile data and completed records are not changed.
     function validStyle(value) {
         if (value === 'book') return 'glass';
-        return STYLES.includes(value) ? value : 'slide';
+        return STYLES.includes(value) ? value : 'glass';
     }
     function validSpeed(value) {
         return Object.prototype.hasOwnProperty.call(SPEEDS, value) ? value : 'normal';

@@ -1,0 +1,80 @@
+/* 1.20: the first-run choice and settings fill the existing popup, not a browser window. */
+.startup-screen {
+  position:fixed; z-index:950; inset:0; display:flex; align-items:center; justify-content:center;
+  gap:12px; padding:20px; color:#315f78; background:#f4faff; font-size:13px;
+}
+html[data-theme="dark"] .startup-screen { color:#d8ecf8; background:#132638; }
+
+.sync-setup {
+  position:fixed; z-index:960; inset:0; width:100%; height:100%; max-height:none;
+  display:flex; overflow:auto; margin:0; padding:clamp(18px,4vw,36px); border:0; border-radius:0;
+  color:#21465e; background:linear-gradient(145deg,#fbfeff 0%,#eef8ff 100%); box-shadow:none; font-size:13px;
+}
+.sync-setup-content { width:min(100%,660px); margin:auto; }
+.setup-brand { display:flex; align-items:center; gap:8px; margin-bottom:20px; color:#0369a1; font-size:12px; font-weight:750; letter-spacing:.05em; }
+.setup-brand-icon { display:grid; place-items:center; width:30px; height:30px; border-radius:9px; color:#fff; background:#0284c7; font-size:19px; line-height:1; }
+.sync-setup h3 { margin:0 0 8px; color:#12344e; font-size:24px; line-height:1.25; }
+.sync-setup p { line-height:1.55; }
+.sync-setup .sync-choices { gap:10px; margin:20px 0 12px; }
+.sync-setup .sync-choices label { min-height:78px; gap:10px; padding:14px; border-radius:12px; }
+.sync-setup .sync-choices label:has(input:checked) { border-color:#0284c7; background:#e8f7ff; box-shadow:0 0 0 1px #0284c7; }
+.sync-setup .sync-choices input { margin-top:3px; }
+.sync-setup .sync-choices strong { font-size:14px; }
+.sync-setup .sync-choices small { margin-top:5px; font-size:12px; }
+.sync-setup .sync-token-fields { margin:12px 0; padding:12px; border-radius:10px; }
+.sync-setup .sync-token-fields label { display:block; margin-top:10px; font-size:12px; }
+.sync-setup .sync-setup-actions { margin-top:20px; }
+.sync-setup .sync-setup-actions button { min-height:40px; padding:9px 20px; color:#fff; background:#036fa8; border-color:#036fa8; border-radius:9px; }
+.sync-setup .sync-setup-actions button:disabled { color:#5d8195; background:#dcecf4; border-color:#cadfea; cursor:not-allowed; }
+html[data-theme="dark"] .sync-setup { background:#132638; }
+html[data-theme="dark"] .setup-brand { color:#a6dfff; }
+html[data-theme="dark"] .sync-setup h3 { color:#edf9ff; }
+html[data-theme="dark"] .sync-setup .sync-choices label:has(input:checked) { background:#1b526f; border-color:#7dd3fc; box-shadow:0 0 0 1px #7dd3fc; }
+@media (max-width:370px) { .sync-setup .sync-choices { grid-template-columns:1fr; } .setup-brand { margin-bottom:12px; } }
+
+/* A full-viewport settings sheet. Its independent scrolling remains usable in
+   short/zoomed popups; fixed picker portals stay above it. */
+.settings-panel {
+  --settings-pad:clamp(14px,3vw,26px);
+  position:fixed; z-index:90; inset:0; width:100%; height:100%; max-height:none;
+  overflow:auto; padding:var(--settings-pad); border:0; border-radius:0;
+  background:#fff; box-shadow:none; overscroll-behavior:contain;
+}
+.settings-panel .settings-header {
+  top:calc(-1 * var(--settings-pad)); z-index:2;
+  margin:calc(-1 * var(--settings-pad)) calc(-1 * var(--settings-pad)) 18px;
+  padding:var(--settings-pad) var(--settings-pad) 14px;
+}
+.settings-panel .settings-header h3 { font-size:18px; }
+.settings-header-actions { display:flex; align-items:center; gap:8px; }
+.settings-panel .settings-close { width:36px; height:36px; border-radius:8px; font-size:24px; }
+.settings-panel .settings-close:hover { background:#edf7fd; }
+.settings-content { width:min(100%,660px); margin:0 auto 20px; }
+html[data-theme="dark"] .settings-panel .settings-close:hover { background:#233f54; }
+@media (max-height:330px) { .settings-panel { inset:0; max-height:none; } }
+
+/* A blue arc with a quiet track, shown above retained content while work is
+   in flight. It never blocks clicks and stops moving under all motion opt-outs. */
+.sync-loading {
+  position:fixed; z-index:20; left:50%; top:55%; transform:translate(-50%,-50%);
+  display:flex; flex-direction:column; align-items:center; gap:10px; min-width:116px; padding:16px 20px;
+  border:1px solid #d9eaf3; border-radius:15px; background:rgba(255,255,255,.96);
+  color:#155b81; box-shadow:0 8px 26px rgba(18,72,101,.16); font-size:12px; font-weight:700; pointer-events:none;
+}
+.spinner-arc {
+  display:block; width:52px; height:52px; border:5px solid #d8eaf3;
+  border-right-color:#0284c7; border-bottom-color:#0284c7; border-radius:50%;
+  animation:better-sms-spin-arc 900ms linear infinite;
+}
+@keyframes better-sms-spin-arc { to { transform:rotate(360deg); } }
+html[data-theme="dark"] .sync-loading { color:#d8f2ff; background:rgba(24,48,67,.97); border-color:#385a70; }
+html[data-theme="dark"] .spinner-arc { border-color:#405a6c; border-right-color:#38bdf8; border-bottom-color:#38bdf8; }
+html[data-motion-style="off"] .spinner-arc, html[data-low-performance="true"] .spinner-arc { animation:none; }
+html[data-motion-style="off"] #settings-button:active, html[data-motion-style="off"] #settings-close:active,
+html[data-motion-style="off"] #settings-view-warnings:active, html[data-motion-style="off"] #sync-setup button:active { transform:none; transition:none; }
+@media (prefers-reduced-motion:reduce) { .spinner-arc { animation:none; } }
+@media (forced-colors:active) {
+  .startup-screen, .sync-setup, .settings-panel, .sync-loading { color:CanvasText; background:Canvas; border:1px solid CanvasText; box-shadow:none; }
+  .setup-brand-icon { color:HighlightText; background:Highlight; }
+  .spinner-arc { border-color:CanvasText; border-right-color:Highlight; border-bottom-color:Highlight; }
+}
